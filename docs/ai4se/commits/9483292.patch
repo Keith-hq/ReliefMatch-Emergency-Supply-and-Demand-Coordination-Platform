@@ -1,0 +1,421 @@
+commit 94832923a235ddec3a1d167a35a5bda7bcc0a34d79fba621cdc76b6121aeadb5
+subject Set up the Jakarta EE runtime, PostgreSQL inventory schema and Artemis queue
+---
+ .dockerignore                                      |  4 ++
+ .gitignore                                         |  7 +++
+ Dockerfile                                         | 14 +++++
+ README.md                                          | 26 ++++++++
+ compose.yaml                                       | 41 ++++++++++++
+ deploy/init.sql                                    | 47 ++++++++++++++
+ deploy/wildfly.cli                                 |  6 ++
+ docs/platform.md                                   | 29 +++++++++
+ pom.xml                                            | 72 ++++++++++++++++++++++
+ scripts/setup.sh                                   | 16 +++++
+ src/main/java/org/reliefmatch/api/Api.java         |  7 +++
+ .../java/org/reliefmatch/api/HealthResource.java   | 32 ++++++++++
+ src/main/resources/META-INF/persistence.xml        |  9 +++
+ src/main/webapp/WEB-INF/web.xml                    |  8 +++
+ 14 files changed, 318 insertions(+)
+
+diff --git a/.dockerignore b/.dockerignore
+new file mode 100644
+index 0000000..1bc4683
+--- /dev/null
++++ b/.dockerignore
+@@ -0,0 +1,4 @@
++*
++!pom.xml
++!src/
++!deploy/
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..2f7cff0
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,7 @@
++.env
++.env.*
++target/
++.idea/
++.vscode/
++*.iml
++__pycache__/
+diff --git a/Dockerfile b/Dockerfile
+new file mode 100644
+index 0000000..7c80fa0
+--- /dev/null
++++ b/Dockerfile
+@@ -0,0 +1,14 @@
++FROM maven:3.9.9-eclipse-temurin-21 AS build
++WORKDIR /build
++COPY pom.xml .
++COPY src/ src/
++RUN --mount=type=cache,target=/root/.m2/repository \
++    --mount=type=secret,id=maven_settings,target=/root/.m2/settings.xml \
++    mvn -B -ntp verify
++
++FROM quay.io/wildfly/wildfly:38.0.1.Final-jdk21
++COPY --from=build /build/target/driver/*.jar /tmp/postgresql.jar
++COPY deploy/wildfly.cli /tmp/wildfly.cli
++RUN $JBOSS_HOME/bin/jboss-cli.sh --file=/tmp/wildfly.cli
++COPY --from=build --chown=jboss:root /build/target/ROOT.war $JBOSS_HOME/standalone/deployments/
++CMD ["/opt/jboss/wildfly/bin/standalone.sh", "-c", "standalone-full.xml", "-b", "0.0.0.0"]
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..b21774c
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,26 @@
++# ReliefMatch
++
++CST3492 Assignment B · Emergency Supply and Demand Coordination Platform
++
++ReliefMatch uses simulated supplies and organisations for a classroom exercise. The Jakarta EE 10 application runs on WildFly 38.0.1.Final (Java 21). WildFly provides the JTA data source and an embedded ActiveMQ Artemis broker. PostgreSQL 16 holds the inventory and demo accounts.
++
++## Run locally
++
++Use Docker Engine with BuildKit and Compose v2, a POSIX shell and OpenSSL. From the repository root run
++
++```sh
++./scripts/setup.sh
++docker compose up --build -d --wait
++curl -fsS http://127.0.0.1:18080/api/health
++```
++
++Set `APP_PORT` in your shell to choose a different loopback port. The database, management console and broker use internal connections. `scripts/setup.sh` creates a private `.env` once. Keep that file alongside the local database volume. Database initialisation reads the credentials and `deploy/init.sql` only on first start with an empty volume.
++
++Use `docker compose ps` and `docker compose logs --tail=100 app db` to diagnose startup. `docker compose down` preserves the database and Artemis journal. Run `docker compose up -d --wait` to start them again. Use a fresh Compose project name (`-p`) and a free port for independent test data.
++
++## Service contracts
++
++- `GET /api/health` checks the `supply_batch` relation and the queue binding. It returns HTTP 200 with `status` set to `UP` when ready.
++- `java:/jdbc/ReliefMatchDS` is the JTA data source for persistence unit `reliefmatch`. The application uses the restricted `relief_app` database role. Hibernate validates the schema on deployment.
++- `java:/jms/queue/AllocationEvents` is the durable allocation queue. Producers and consumers can inject it with `@Resource(lookup = "java:/jms/queue/AllocationEvents")` and use the server's default `JMSContext`.
++- Database and application use Asia/Shanghai for inventory dates. `expiryDate` includes the whole named day.
+diff --git a/compose.yaml b/compose.yaml
+new file mode 100644
+index 0000000..ddc807e
+--- /dev/null
++++ b/compose.yaml
+@@ -0,0 +1,41 @@
++services:
++  db:
++    image: postgres:16-alpine
++    environment:
++      POSTGRES_DB: reliefmatch
++      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.sh}
++      DB_PASSWORD: ${DB_PASSWORD:?Run scripts/setup.sh}
++      PROVIDER_PASSWORD: ${PROVIDER_PASSWORD:?Run scripts/setup.sh}
++      PARTNER_PASSWORD: ${PARTNER_PASSWORD:?Run scripts/setup.sh}
++      COORDINATOR_PASSWORD: ${COORDINATOR_PASSWORD:?Run scripts/setup.sh}
++      SITE_PASSWORD: ${SITE_PASSWORD:?Run scripts/setup.sh}
++      TZ: Asia/Shanghai
++    volumes:
++      - database:/var/lib/postgresql/data
++      - ./deploy/init.sql:/docker-entrypoint-initdb.d/01-reliefmatch.sql:ro
++    healthcheck:
++      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "reliefmatch"]
++      interval: 3s
++      timeout: 3s
++      retries: 30
++  app:
++    build: .
++    depends_on:
++      db:
++        condition: service_healthy
++    environment:
++      DB_PASSWORD: ${DB_PASSWORD:?Run scripts/setup.sh}
++      TZ: Asia/Shanghai
++    ports:
++      - "127.0.0.1:${APP_PORT:-18080}:8080"
++    volumes:
++      - broker:/opt/jboss/wildfly/standalone/data/activemq
++    healthcheck:
++      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
++      interval: 5s
++      timeout: 4s
++      retries: 30
++      start_period: 15s
++volumes:
++  database:
++  broker:
+diff --git a/deploy/init.sql b/deploy/init.sql
+new file mode 100644
+index 0000000..f4194de
+--- /dev/null
++++ b/deploy/init.sql
+@@ -0,0 +1,47 @@
++\set ON_ERROR_STOP on
++\getenv app_password DB_PASSWORD
++\getenv provider_password PROVIDER_PASSWORD
++\getenv partner_password PARTNER_PASSWORD
++\getenv coordinator_password COORDINATOR_PASSWORD
++\getenv site_password SITE_PASSWORD
++
++BEGIN;
++CREATE EXTENSION pgcrypto;
++CREATE ROLE relief_app LOGIN PASSWORD :'app_password';
++CREATE TABLE organization (
++    id bigint PRIMARY KEY,
++    name text NOT NULL,
++    region varchar(16) NOT NULL
++);
++INSERT INTO organization VALUES
++    (1, 'North Depot', 'NORTH'), (2, 'South Depot', 'SOUTH'),
++    (3, 'Coordination Centre', 'CENTRAL'), (4, 'East Shelter', 'EAST');
++
++CREATE TABLE demo_account (
++    username text PRIMARY KEY,
++    password_hash text NOT NULL,
++    role text NOT NULL CHECK (role IN ('PROVIDER', 'COORDINATOR', 'SITE')),
++    organization_id bigint NOT NULL REFERENCES organization(id)
++);
++INSERT INTO demo_account VALUES
++    ('provider', crypt(:'provider_password', gen_salt('bf', 12)), 'PROVIDER', 1),
++    ('partner', crypt(:'partner_password', gen_salt('bf', 12)), 'PROVIDER', 2),
++    ('coordinator', crypt(:'coordinator_password', gen_salt('bf', 12)), 'COORDINATOR', 3),
++    ('site', crypt(:'site_password', gen_salt('bf', 12)), 'SITE', 4);
++
++CREATE TABLE supply_batch (
++    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++    organization_id bigint NOT NULL REFERENCES organization(id),
++    category varchar(32) NOT NULL,
++    unit varchar(16) NOT NULL,
++    region varchar(16) NOT NULL CHECK (region IN ('NORTH','SOUTH','EAST','WEST','CENTRAL')),
++    initial_quantity integer NOT NULL CHECK (initial_quantity > 0),
++    remaining_quantity integer NOT NULL CHECK (remaining_quantity BETWEEN 0 AND initial_quantity),
++    expiry_date date NOT NULL,
++    version bigint NOT NULL DEFAULT 0,
++    CHECK ((category, unit) IN (('WATER','BOX'), ('FOOD','PACK'), ('BLANKET','PIECE')))
++);
++CREATE INDEX supply_owner_idx ON supply_batch (organization_id, id);
++GRANT SELECT ON organization, demo_account, supply_batch TO relief_app;
++GRANT INSERT, UPDATE (remaining_quantity, version) ON supply_batch TO relief_app;
++COMMIT;
+diff --git a/deploy/wildfly.cli b/deploy/wildfly.cli
+new file mode 100644
+index 0000000..badf163
+--- /dev/null
++++ b/deploy/wildfly.cli
+@@ -0,0 +1,6 @@
++module add --name=org.postgresql --resources=/tmp/postgresql.jar --dependencies=java.sql,java.naming,java.management,java.security.jgss,jakarta.transaction.api
++embed-server --server-config=standalone-full.xml --std-out=echo
++/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql,driver-class-name=org.postgresql.Driver)
++/subsystem=datasources/data-source=ReliefMatchDS:add(jndi-name=java:/jdbc/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch",user-name=relief_app,password="${env.DB_PASSWORD}",validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
++/subsystem=messaging-activemq/server=default/jms-queue=AllocationEvents:add(entries=["java:/jms/queue/AllocationEvents"],durable=true)
++stop-embedded-server
+diff --git a/docs/platform.md b/docs/platform.md
+new file mode 100644
+index 0000000..b11fd96
+--- /dev/null
++++ b/docs/platform.md
+@@ -0,0 +1,29 @@
++# 平台与物资接口设计
++
++浏览器通过同源 HTTP 调用 `/api`。WildFly 运行一个 Jakarta EE 应用，JAX-RS 负责请求与响应，CDI 服务校验角色和组织归属，JPA 在 JTA 事务内读写 PostgreSQL。ActiveMQ Artemis 随 WildFly 启动，持久队列供分配事件的发送方和通知消费者接入。
++
++```mermaid
++flowchart LR
++    Browser -->|JSON + JSESSIONID| API[JAX-RS]
++    API --> Service[CDI services]
++    Service -->|JPA / JTA| DB[(PostgreSQL)]
++    Sender[Outbox sender] -.->|read committed events| DB
++    Sender -.-> Queue[Artemis AllocationEvents]
++    Queue -.-> Consumer[Notification consumer]
++    Consumer -.-> DB
++```
++
++虚线标出由分配与通知模块接入的路径。数据库和消息日志分别使用独立卷。健康检查只读库存表并解析队列绑定，消息的实际收发另行验证。
++
++## 接口协作
++
++| 操作 | 输入 | 结果 |
++| --- | --- | --- |
++| `POST /api/auth/login` | `username`, `password` | 会话和 `username`, `role`, `organizationId` |
++| `POST /api/auth/logout` | 当前会话 | 204，服务端销毁会话 |
++| `POST /api/supplies` | `category`, `unit`, `quantity`, `region`, `expiryDate` | 201，批次详情，初始量与剩余量相同 |
++| `GET /api/supplies` | `availableOnly`, `limit`, `offset` | 按 ID 升序的批次数组，默认 50 条，上限 100 条 |
++
++演示账号由数据库预置。供方只能登记、查询本组织的库存，协调者可查看所有组织，受助点无库存访问权限。登录模块的交接点为服务端会话中的身份对象，物资服务只使用其中的角色和组织 ID。表 `organization` 与 `supply_batch` 通过 `organization_id` 关联。批次的类别和单位固定为 `WATER/BOX`、`FOOD/PACK`、`BLANKET/PIECE`，区域为 `NORTH`、`SOUTH`、`EAST`、`WEST`、`CENTRAL`。这些演示编码供团队评审。
++
++登记时拒绝已过期日期。查询包含历史批次，`availableOnly=true` 仅返回到期日在当天及以后且有余量的记录。推荐服务还需按需求的类别、单位和区域距离筛选。确认分配时按需求、批次的顺序加行锁，重新核对余量和日期，在同一事务中处理库存、需求和 Outbox。批次版本字段为 `version`，由 JPA 管理。数据库限制剩余量在零与初始量之间。
+diff --git a/pom.xml b/pom.xml
+new file mode 100644
+index 0000000..5c73103
+--- /dev/null
++++ b/pom.xml
+@@ -0,0 +1,72 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<project xmlns="http://maven.apache.org/POM/4.0.0"
++         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
++         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
++  <modelVersion>4.0.0</modelVersion>
++  <groupId>org.reliefmatch</groupId>
++  <artifactId>reliefmatch</artifactId>
++  <version>1.0-SNAPSHOT</version>
++  <packaging>war</packaging>
++  <properties>
++    <postgresql.version>42.7.15</postgresql.version>
++    <maven.compiler.release>21</maven.compiler.release>
++    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
++  </properties>
++  <dependencies>
++    <dependency>
++      <groupId>jakarta.platform</groupId>
++      <artifactId>jakarta.jakartaee-api</artifactId>
++      <version>10.0.0</version>
++      <scope>provided</scope>
++    </dependency>
++    <dependency>
++      <groupId>org.postgresql</groupId>
++      <artifactId>postgresql</artifactId>
++      <version>${postgresql.version}</version>
++      <scope>provided</scope>
++    </dependency>
++    <dependency>
++      <groupId>org.junit.jupiter</groupId>
++      <artifactId>junit-jupiter</artifactId>
++      <version>5.12.2</version>
++      <scope>test</scope>
++    </dependency>
++  </dependencies>
++  <build>
++    <finalName>ROOT</finalName>
++    <plugins>
++      <plugin>
++        <artifactId>maven-compiler-plugin</artifactId>
++        <version>3.13.0</version>
++      </plugin>
++      <plugin>
++        <artifactId>maven-surefire-plugin</artifactId>
++        <version>3.5.2</version>
++      </plugin>
++      <plugin>
++        <artifactId>maven-war-plugin</artifactId>
++        <version>3.5.1</version>
++      </plugin>
++      <plugin>
++        <artifactId>maven-resources-plugin</artifactId>
++        <version>3.3.1</version>
++        <executions>
++          <execution>
++            <id>server-driver</id>
++            <phase>prepare-package</phase>
++            <goals><goal>copy-resources</goal></goals>
++            <configuration>
++              <outputDirectory>${project.build.directory}/driver</outputDirectory>
++              <resources>
++                <resource>
++                  <directory>${settings.localRepository}/org/postgresql/postgresql/${postgresql.version}</directory>
++                  <includes><include>postgresql-${postgresql.version}.jar</include></includes>
++                </resource>
++              </resources>
++            </configuration>
++          </execution>
++        </executions>
++      </plugin>
++    </plugins>
++  </build>
++</project>
+diff --git a/scripts/setup.sh b/scripts/setup.sh
+new file mode 100755
+index 0000000..536ae8a
+--- /dev/null
++++ b/scripts/setup.sh
+@@ -0,0 +1,16 @@
++#!/bin/sh
++set -eu
++cd "$(dirname "$0")/.."
++umask 077
++if [ -e .env ]; then
++    echo 'Using existing .env'
++    exit 0
++fi
++file=$(mktemp .env.XXXXXXXX)
++trap 'rm -f "$file"' EXIT
++for name in POSTGRES_PASSWORD DB_PASSWORD PROVIDER_PASSWORD PARTNER_PASSWORD COORDINATOR_PASSWORD SITE_PASSWORD; do
++    value=$(openssl rand -hex 18)
++    printf '%s=%s\n' "$name" "$value" >> "$file"
++done
++ln "$file" .env
++echo 'Created .env with local database and demo credentials.'
+diff --git a/src/main/java/org/reliefmatch/api/Api.java b/src/main/java/org/reliefmatch/api/Api.java
+new file mode 100644
+index 0000000..e65d3cf
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/api/Api.java
+@@ -0,0 +1,7 @@
++package org.reliefmatch.api;
++
++import jakarta.ws.rs.ApplicationPath;
++import jakarta.ws.rs.core.Application;
++
++@ApplicationPath("/api")
++public class Api extends Application {}
+diff --git a/src/main/java/org/reliefmatch/api/HealthResource.java b/src/main/java/org/reliefmatch/api/HealthResource.java
+new file mode 100644
+index 0000000..cdba56e
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/api/HealthResource.java
+@@ -0,0 +1,32 @@
++package org.reliefmatch.api;
++
++import jakarta.annotation.Resource;
++import jakarta.jms.Queue;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import java.sql.SQLException;
++import java.util.Map;
++import javax.sql.DataSource;
++
++@Path("health")
++@Produces(MediaType.APPLICATION_JSON)
++public class HealthResource {
++    @Resource(lookup = "java:/jdbc/ReliefMatchDS")
++    DataSource database;
++
++    @Resource(lookup = "java:/jms/queue/AllocationEvents")
++    Queue events;
++
++    @GET
++    public Response check() {
++        try (var connection = database.getConnection(); var statement = connection.createStatement()) {
++            statement.executeQuery("SELECT 1 FROM supply_batch LIMIT 1").close();
++            return Response.ok(Map.of("status", "UP", "queue", events.getQueueName())).build();
++        } catch (SQLException | jakarta.jms.JMSException failure) {
++            return Response.status(503).entity(Map.of("status", "DOWN")).build();
++        }
++    }
++}
+diff --git a/src/main/resources/META-INF/persistence.xml b/src/main/resources/META-INF/persistence.xml
+new file mode 100644
+index 0000000..c373ca4
+--- /dev/null
++++ b/src/main/resources/META-INF/persistence.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.1">
++    <persistence-unit name="reliefmatch" transaction-type="JTA">
++        <jta-data-source>java:/jdbc/ReliefMatchDS</jta-data-source>
++        <properties>
++            <property name="hibernate.hbm2ddl.auto" value="validate"/>
++        </properties>
++    </persistence-unit>
++</persistence>
+diff --git a/src/main/webapp/WEB-INF/web.xml b/src/main/webapp/WEB-INF/web.xml
+new file mode 100644
+index 0000000..c8fa06e
+--- /dev/null
++++ b/src/main/webapp/WEB-INF/web.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.0">
++    <session-config>
++        <session-timeout>30</session-timeout>
++        <cookie-config><http-only>true</http-only></cookie-config>
++        <tracking-mode>COOKIE</tracking-mode>
++    </session-config>
++</web-app>

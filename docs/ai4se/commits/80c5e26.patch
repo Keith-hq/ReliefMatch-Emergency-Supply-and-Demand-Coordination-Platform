@@ -1,0 +1,256 @@
+commit 80c5e26fe9d977d1c5746f7ac13584b58711f630f5a44a51f57227873a8efcab
+subject Verify the master artifact at the application host and restore the previous WAR on failure
+---
+ .github/workflows/verify.yml |   2 +
+ README.md                    |  10 +++
+ deploy/demo/delivery.py      | 147 +++++++++++++++++++++++++++++++++++++++++++
+ deploy/demo/test_delivery.py |  66 +++++++++++++++++++
+ 4 files changed, 225 insertions(+)
+
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+index a6afabb..1516c2e 100644
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -15,0 +16,2 @@ jobs:
++      - name: Check deployment rules and rollback
++        run: python3 -m unittest discover -s deploy/demo -v
+diff --git a/README.md b/README.md
+index cb454a3..8ecfa87 100644
+--- a/README.md
++++ b/README.md
+@@ -76,0 +77,10 @@ The script uses a separate Compose project, an ephemeral loopback port and dispo
++
++## Classroom deployment
++
++The demo serves Swagger UI at `/docs/` and the API on the same HTTPS origin. Ask the operator for the address and a demo account. Use simulated data. Sign out and refresh the page after testing to clear the request editor.
++
++GitHub Actions builds the image, runs the integration suite, recreates the containers and exports the tested `ROOT.war`. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, the repository variable `RELIEFMATCH_DEPLOY_ENABLED=true` enables the SSH delivery step. The gateway uses the dedicated key and pinned host entry in `RELIEFMATCH_DEPLOY_KEY` and `RELIEFMATCH_KNOWN_HOST`.
++
++The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
++
++The release updates the application on an existing Java 21 / WildFly 38.0.1.Final host. Coordinate database migrations, changes to the runtime, deployment scripts and gateway configuration with the operator. Run `python3 -m unittest discover -s deploy/demo -v` to test the delivery checks and simulated rollback.
+diff --git a/deploy/demo/delivery.py b/deploy/demo/delivery.py
+new file mode 100644
+index 0000000..b90099a
+--- /dev/null
++++ b/deploy/demo/delivery.py
+@@ -0,0 +1,147 @@
++"""Receive the verified WAR over a dedicated, loopback-only SSH forward."""
++import hashlib
++import json
++import os
++from pathlib import Path
++import re
++import shutil
++import socket
++import socketserver
++import sys
++import tempfile
++import time
++from urllib.request import ProxyHandler, Request, build_opener, urlopen
++
++REPO = 'Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform'
++API = 'https://api.github.com/repos/' + REPO
++ENDPOINT = ('127.0.0.1', 28764)
++MAX_SIZE = 16 * 1024 * 1024
++DEPLOYMENTS = Path('wildfly/standalone/deployments')
++CURRENT = Path('current.war')
++RELEASES = Path('releases')
++
++
++def github(path):
++    request = Request(API + path, headers={'User-Agent': 'ReliefMatch-demo', 'Cache-Control': 'no-cache'})
++    with urlopen(request, timeout=15) as response:
++        return json.load(response)
++
++
++def verify(run_id, war):
++    if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not 0 < len(war) <= MAX_SIZE:
++        raise ValueError('invalid input')
++    path = '/actions/runs/' + run_id
++    run = github(path)
++    if (run['event'], run['head_branch'], run['path'], run['head_repository']['full_name']) != (
++            'push', 'master', '.github/workflows/verify.yml', REPO):
++        raise ValueError('unexpected source')
++    sha = run['head_sha']
++    jobs = github(path + '/jobs')['jobs']
++    if not any(j['name'] == 'verify' and j['head_sha'] == sha and j['conclusion'] == 'success' for j in jobs):
++        raise ValueError('verification not successful')
++    digest = hashlib.sha256(war).hexdigest()
++    artifacts = github(path + '/artifacts')['artifacts']
++    if not any(a['name'] == 'ROOT.war' and not a['expired'] and a['size_in_bytes'] == len(war)
++               and a['workflow_run']['head_sha'] == sha and a['digest'] == 'sha256:' + digest for a in artifacts):
++        raise ValueError('unverified artifact')
++    if github('/branches/master')['commit']['sha'] != sha:
++        raise ValueError('stale push')
++    return digest
++
++
++def healthy():
++    client = build_opener(ProxyHandler({}))
++    try:
++        with client.open('http://127.0.0.1:28763/api/health', timeout=3) as response:
++            return json.load(response)['status'] == 'UP'
++    except (OSError, ValueError, KeyError):
++        return False
++
++
++def activate(release):
++    marker = DEPLOYMENTS / 'ROOT.war.deployed'
++    old_time = marker.stat().st_mtime_ns if marker.exists() else None
++    with tempfile.TemporaryDirectory(dir=DEPLOYMENTS) as temp:
++        staged = Path(temp) / 'candidate.tmp'
++        shutil.copyfile(release, staged)
++        staged.replace(DEPLOYMENTS / 'ROOT.war')
++    (DEPLOYMENTS / 'ROOT.war.dodeploy').touch()
++    deadline = time.monotonic() + 90
++    while time.monotonic() < deadline:
++        time.sleep(2)
++        try:
++            if marker.stat().st_mtime_ns != old_time and healthy():
++                return
++        except FileNotFoundError:
++            pass
++    raise RuntimeError('deployment did not become healthy')
++
++
++def install(digest, war):
++    previous = CURRENT.resolve(strict=True)
++    if previous.parent != RELEASES.resolve() or not healthy():
++        raise RuntimeError('no healthy baseline')
++    release = RELEASES / (digest + '.war')
++    if release.resolve() == previous and hashlib.sha256(previous.read_bytes()).hexdigest() == digest:
++        return
++    # Keep the last known good pointer until both WildFly and the database respond.
++    with tempfile.TemporaryDirectory(dir=RELEASES) as temp:
++        staged = Path(temp) / 'upload'
++        staged.write_bytes(war)
++        staged.replace(release)
++        pointer = Path(temp) / 'next'
++        pointer.symlink_to(release)
++        try:
++            activate(release)
++            pointer.replace(CURRENT)
++        except Exception:
++            activate(previous)
++            raise
++    for old in RELEASES.glob('*.war'):
++        if re.fullmatch('[a-f0-9]{64}', old.stem) and old.resolve() not in (previous, release.resolve()):
++            old.unlink()
++
++
++class Receiver(socketserver.StreamRequestHandler):
++    timeout = 40
++
++    def handle(self):
++        try:
++            run_id = self.rfile.readline(22).decode('ascii').rstrip('\n')
++            war = self.rfile.read(MAX_SIZE + 1)
++            digest = verify(run_id, war)
++            install(digest, war)
++        except Exception as error:
++            print('Delivery rejected', type(error).__name__, flush=True)
++            self.wfile.write(b'REJECTED\n')
++            return
++        print('Deployed', run_id, digest, flush=True)
++        self.wfile.write(b'OK\n')
++
++
++def relay():
++    # Forced SSH command. No remote arguments or filesystem paths are accepted.
++    payload = sys.stdin.buffer.read(MAX_SIZE + 23)
++    if not payload or len(payload) > MAX_SIZE + 21:
++        raise SystemExit('Invalid package size')
++    with socket.create_connection(ENDPOINT, timeout=10) as connection:
++        connection.settimeout(280)
++        connection.sendall(payload)
++        connection.shutdown(socket.SHUT_WR)
++        with connection.makefile('rb') as reply:
++            if reply.readline(32) != b'OK\n':
++                raise SystemExit('Deployment rejected')
++    print('Verified deployment healthy')
++
++
++if __name__ == '__main__':
++    os.umask(0o077)
++    if sys.argv[1:] == ['relay']:
++        relay()
++    elif sys.argv[1:] == ['receive']:
++        # A single worker serialises releases, including the final master check.
++        socketserver.TCPServer.allow_reuse_address = True
++        with socketserver.TCPServer(ENDPOINT, Receiver) as server:
++            server.serve_forever()
++    else:
++        raise SystemExit('Choose relay or receive')
+diff --git a/deploy/demo/test_delivery.py b/deploy/demo/test_delivery.py
+new file mode 100644
+index 0000000..98ce85f
+--- /dev/null
++++ b/deploy/demo/test_delivery.py
+@@ -0,0 +1,66 @@
++import hashlib
++import os
++from pathlib import Path
++import tempfile
++import unittest
++from unittest.mock import patch
++
++import delivery
++
++
++class DeliveryTest(unittest.TestCase):
++    package = b'candidate'
++    digest = hashlib.sha256(package).hexdigest()
++
++    def setUp(self):
++        self.run = dict(event='push', head_branch='master', path='.github/workflows/verify.yml',
++                        head_repository={'full_name': delivery.REPO}, head_sha='current')
++        self.job = dict(name='verify', head_sha='current', conclusion='success')
++        self.artifact = dict(name='ROOT.war', expired=False, size_in_bytes=len(self.package),
++                             workflow_run={'head_sha': 'current'}, digest='sha256:' + self.digest)
++        self.head = {'sha': 'current'}
++        replies = {'/actions/runs/123': self.run, '/actions/runs/123/jobs': {'jobs': [self.job]},
++                   '/actions/runs/123/artifacts': {'artifacts': [self.artifact]},
++                   '/branches/master': {'commit': self.head}}
++        api = patch.object(delivery, 'github', side_effect=replies.__getitem__)
++        api.start()
++        self.addCleanup(api.stop)
++
++    def test_verified_push(self):
++        self.assertEqual(delivery.verify('123', self.package), self.digest)
++
++    def test_untrusted_payloads(self):
++        for run_id, war in [('123/other', self.package), ('123', b'altered!!'), ('123', b'')]:
++            with self.subTest(run=run_id, war=war), self.assertRaises(ValueError):
++                delivery.verify(run_id, war)
++
++    def test_unverified_sources(self):
++        for item, field, value in [(self.run, 'event', 'pull_request'), (self.run, 'head_branch', 'other'),
++                                   (self.run, 'path', 'other.yml'), (self.job, 'conclusion', 'failure'),
++                                   (self.artifact, 'expired', True), (self.artifact, 'name', 'other.war'),
++                                   (self.head, 'sha', 'newer')]:
++            with self.subTest(field=field), patch.dict(item, {field: value}), self.assertRaises(ValueError):
++                delivery.verify('123', self.package)
++
++    @patch.object(delivery, 'healthy', return_value=True)
++    @patch.object(delivery, 'activate')
++    def test_rollback_then_success(self, activate, _health):
++        directory = tempfile.TemporaryDirectory()
++        self.addCleanup(directory.cleanup)
++        self.addCleanup(os.chdir, Path.cwd())
++        os.chdir(directory.name)
++        delivery.RELEASES.mkdir()
++        previous = delivery.RELEASES / ('a' * 64 + '.war')
++        previous.write_bytes(b'previous')
++        delivery.CURRENT.symlink_to(previous)
++        activate.side_effect = [RuntimeError('startup failed'), None]
++        with self.assertRaises(RuntimeError):
++            delivery.install(self.digest, self.package)
++        self.assertEqual(activate.call_args.args, (previous.resolve(),))
++        self.assertEqual(delivery.CURRENT.read_bytes(), b'previous')
++        activate.side_effect = None
++        delivery.install(self.digest, self.package)
++        self.assertEqual(delivery.CURRENT.read_bytes(), self.package)
++        self.assertTrue(previous.is_file())
++        delivery.install(self.digest, self.package)
++        self.assertEqual(activate.call_count, 3)

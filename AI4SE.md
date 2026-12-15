@@ -21,15 +21,27 @@
 
 ## 设计与规划
 
-尚无独立记录。后续按实际发生的工作追加，包括对现有项目方案的审查和验证。
+### 2026-12-15｜平台环境与物资接口设计
+
+- **目标与交互**　用户提供课程仓库并确认自己对应的分工，随后指示“推进这个任务”。Codex（GPT-6）读取作业任务书、项目指导方案、分工表与 AI4SE 规约，提出先打通应用、数据库、消息环境和物资接口。
+- **设计与决定**　依据团队的 Jakarta EE 技术方案选择 WildFly 完整配置，使用内置 Artemis 和独立 PostgreSQL。应用从服务端会话读取组织归属。演示账号、区域与单位编码由 AI 提议，待团队评审。
+- **验证与证据**　核对 F03、F10 和接口约定，记录于 [平台设计](docs/platform.md)。工程骨架见 [94832923a235ddec3a1d167a35a5bda7bcc0a34d79fba621cdc76b6121aeadb5](docs/ai4se/commits/9483292.patch)，消息卷、健康检查和 OpenAPI 配置见 [f647ed9b9614cbf46c7ca325df19e0adbfea2dffb5d89cd3c76c1db6b7d519f4](docs/ai4se/commits/f647ed9.patch)。
 
 ## 实施
 
-尚无记录。
+### 2026-12-15｜物资登记、库存查询与演示会话
+
+- **目标与交互**　延续平台设计阶段的任务。Codex（GPT-6）实现受组织范围约束的批次登记与查询，提供供方、协调者、受助点角色的演示会话，生成 OpenAPI 接口说明。
+- **产出与验证**　[物资模块](src/main/java/org/reliefmatch/supply)、[会话模块](src/main/java/org/reliefmatch/auth)、[数据库定义](deploy/init.sql)与 [README](README.md)。首次启动发现消息卷目录权限与资源注入问题，调整后两个容器均通过健康检查。对空请求、错误 JSON 和数组的实测发现 500 响应，统一解析后复测为 400。
+- **决定与证据**　用户要求使用独立分支并提交一个 PR 供队友评审。模块实现见 [6c8a54d562ab0954c9fc44f989131cb0b1f6e85f8b61f44a8fdd6ec6ad3f17a1](docs/ai4se/commits/6c8a54d.patch)。正式认证接入、接口编码和实现细节待团队评审。
 
 ## 测试与评审
 
-尚无记录。
+### 2026-12-15｜数据库、消息与 HTTP 集成验证
+
+- **目标与交互**　用户要求减少本机负载，并指定可用的外部服务器。Codex（GPT-6）停止本次本地容器，在远端隔离目录中使用独立凭据运行 Java 21、WildFly 与 PostgreSQL。远端采用原生进程，Compose 流水线另行验证。
+- **结果与证据**　25 个单元测试通过。实测角色与组织隔离、库存约束、并发登记、JMS 收发、重启持久化和数据库恢复。见 [验证记录](docs/ai4se/evidence/platform-checks.md)、[集成脚本](scripts/integration.sh) 和 [9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f](docs/ai4se/commits/9e062b9.patch)。
+- **决定与待办**　用户授权发起评审，尚待队友审查代码及测试。分配并发控制、Outbox 重试、通知幂等及完整界面联调由相关模块接入后验证。
 
 ## 交付
 
@@ -43,3 +55,17 @@
 - **审查与验证**：通过 `git status` 确认操作前当前目录尚未初始化 Git，通过远程引用和仓库信息检查确认远端原为空且公开。首次 SHA-256 提交已通过 SSH 推送，Git 显示本地 `master` 跟踪 `origin/master`。
 - **证据与提交**：首次提交 `b8e137c0894f5a3053853859a5a362f834710c44960d3c7e0f6d581c2723dc8f`；提交变更见 [b8e137c.patch](docs/ai4se/commits/b8e137c.patch)。
 - **待办**：后续阶段继续补充对应的提交及验证证据。
+
+### 2026-12-15｜平台联调交付与演示准备
+
+- **目标与交互**　用户选择“推送独立分支，开一个 PR 供队友评审”。Codex（GPT-6）将平台、物资模块与验证脚本提交至 `platform/supply-batches`，发起 [PR #1](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/1)，并准备[英文演示提纲](docs/platform-demo.md)。
+- **交付与验证**　[运行说明和演示检查清单](README.md)、[CI 配置](.github/workflows/verify.yml)及集成脚本对应提交 [9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f](docs/ai4se/commits/9e062b9.patch)。[GitHub Actions 验证](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49471789269/job/152293692486)通过。日志确认 25 个单元测试通过、容器健康、权限与物资测试通过、JMS 消息收发成功、容器重建后库存一致，退出时已清理测试卷。
+- **团队决定**　已按用户授权提交评审，团队验收与现场排练待完成。
+
+### 2026-12-15｜课程演示服务与自动发布
+
+- **目标与交互**　用户认可合并到 `master` 后自动测试、构建镜像和发布的方案。最初选择独立域名，解析生效后遇到备案拦截，改用公网 IP。用户确认“用 cannlab 跑应用，阿里云只做入口”。Codex（GPT-6）核对主机权限、网络和应用生命周期，按这一分工配置 HTTPS 入口、受限 SSH 转发和应用发布。
+- **设计与实施**　GitHub Actions 构建镜像，完成集成测试和容器重建后提取同一份 WAR。演示机以普通用户运行 Java 21、WildFly 和 PostgreSQL。接收程序核对工作流来源、测试结果、产物摘要与当前 `master` 提交，健康检查通过后切换版本。见 [发布流程](.github/workflows/verify.yml)、[接收程序与测试](deploy/demo) 和 [运行说明](README.md)。
+- **验证与取舍**　单机预览期间出现持续的内存和磁盘等待，已有站点请求超时。停止该预览并保留数据卷后，原站点在服务器内恢复响应。[272 MiB 容器试验](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49475055328)在启动时终止。采用独立应用主机后，[标准配置复测](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49476285407)通过。公网验证覆盖证书、接口文档、四种账号的会话与访问权限。浏览器实测登录、查库存和退出。受限 SSH 入口拒绝了 PR 包，手动切换已验证的预览包后健康检查通过。失败回滚已通过模拟测试。
+- **证据与提交**　[5eced1b5d59327abc8b9dfe641e24058f85b11822c6f3dbbd13da269ba941fd6](docs/ai4se/commits/5eced1b.patch) 包含制品交付流程，[80c5e26fe9d977d1c5746f7ac13584b58711f630f5a44a51f57227873a8efcab](docs/ai4se/commits/80c5e26.patch) 包含发布来源校验和回滚测试。[GitHub Actions](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49477156066) 的 25 个 Java 测试、4 个发布测试、Compose 集成测试和 WAR 校验通过。
+- **团队决定与待办**　用户授权开放演示入口和自动发布。PR 由队友评审，首次 `master` 推送触发的完整发布与团队验收待验证。实验容器重建后需要恢复服务进程。

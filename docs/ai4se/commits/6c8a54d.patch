@@ -1,0 +1,584 @@
+commit 6c8a54d562ab0954c9fc44f989131cb0b1f6e85f8b61f44a8fdd6ec6ad3f17a1
+subject Implement organisation-scoped supply registration and stock queries with demo sessions
+---
+ README.md                                          | 31 ++++++++
+ src/main/java/org/reliefmatch/api/ApiError.java    | 37 ++++++++++
+ .../org/reliefmatch/api/ApiResponseFilter.java     | 21 ++++++
+ src/main/java/org/reliefmatch/api/JsonBody.java    | 30 ++++++++
+ .../java/org/reliefmatch/auth/AuthResource.java    | 82 ++++++++++++++++++++++
+ src/main/java/org/reliefmatch/auth/Identity.java   |  7 ++
+ .../java/org/reliefmatch/auth/UserSession.java     | 39 ++++++++++
+ .../java/org/reliefmatch/supply/Registration.java  | 67 ++++++++++++++++++
+ .../java/org/reliefmatch/supply/SupplyBatch.java   | 52 ++++++++++++++
+ .../org/reliefmatch/supply/SupplyResource.java     | 78 ++++++++++++++++++++
+ .../java/org/reliefmatch/supply/SupplyService.java | 59 ++++++++++++++++
+ 11 files changed, 503 insertions(+)
+
+diff --git a/README.md b/README.md
+index b21774c..c11b2ec 100644
+--- a/README.md
++++ b/README.md
+@@ -26,0 +27,31 @@ Use `docker compose ps` and `docker compose logs --tail=100 app db` to diagnose
++
++## Inventory API
++
++Open [the generated OpenAPI definition](http://127.0.0.1:18080/openapi?format=JSON) for request fields, examples, error responses and session details. The [integration notes](docs/platform.md) describe ownership and handoffs.
++
++| Demo account | Password in `.env` | Access |
++| --- | --- | --- |
++| `provider` | `PROVIDER_PASSWORD` | Register and list North Depot batches |
++| `partner` | `PARTNER_PASSWORD` | Register and list South Depot batches |
++| `coordinator` | `COORDINATOR_PASSWORD` | Read all batches |
++| `site` | `SITE_PASSWORD` | Sign in as a shelter representative |
++
++Use the browser console on the local application origin or a same-origin frontend. The login response sets an HttpOnly session cookie. Sessions expire after 30 minutes of inactivity. The following example reads the demo password from a prompt.
++
++```js
++async function post(path, body) {
++  const response = await fetch('/api/' + path, {
++    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
++  })
++  if (response.status === 204) return
++  const data = await response.json()
++  if (!response.ok) throw new Error(`${data.message} (${data.requestId})`)
++  return data
++}
++await post('auth/login', {username: 'provider', password: prompt('Provider password')})
++await post('supplies', {category: 'WATER', unit: 'BOX', quantity: 12, region: 'NORTH', expiryDate: '2030-06-01'})
++console.table(await (await fetch('/api/supplies?availableOnly=true')).json())
++await post('auth/logout', {})
++```
++
++`GET /api/supplies` includes depleted and expired batches. `availableOnly=true` narrows it to current stock. Use `offset` and `limit` for pages of up to 100 rows. Each successful registration creates a new batch. On a lost response, check the inventory before resubmitting.
+diff --git a/src/main/java/org/reliefmatch/api/ApiError.java b/src/main/java/org/reliefmatch/api/ApiError.java
+new file mode 100644
+index 0000000..92abf9d
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/api/ApiError.java
+@@ -0,0 +1,37 @@
++package org.reliefmatch.api;
++
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.ext.ExceptionMapper;
++import jakarta.ws.rs.ext.Provider;
++import java.util.UUID;
++
++public record ApiError(String code, String message, String requestId) {
++    public static class Failure extends RuntimeException {
++        private final int status;
++        private final String code;
++
++        private Failure(int status, String code, String message) {
++            super(message);
++            this.status = status;
++            this.code = code;
++        }
++    }
++
++    public static Failure failure(int status, String code, String message) {
++        return new Failure(status, code, message);
++    }
++
++    public static Failure invalid(String message) {
++        return failure(400, "INVALID_INPUT", message);
++    }
++
++    @Provider
++    public static class Mapper implements ExceptionMapper<Failure> {
++        @Override
++        public Response toResponse(Failure failure) {
++            var error = new ApiError(failure.code, failure.getMessage(), UUID.randomUUID().toString());
++            return Response.status(failure.status).type(MediaType.APPLICATION_JSON).entity(error).build();
++        }
++    }
++}
+diff --git a/src/main/java/org/reliefmatch/api/ApiResponseFilter.java b/src/main/java/org/reliefmatch/api/ApiResponseFilter.java
+new file mode 100644
+index 0000000..32f6fec
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/api/ApiResponseFilter.java
+@@ -0,0 +1,21 @@
++package org.reliefmatch.api;
++
++import jakarta.ws.rs.container.ContainerRequestContext;
++import jakarta.ws.rs.container.ContainerResponseContext;
++import jakarta.ws.rs.container.ContainerResponseFilter;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.ext.Provider;
++import java.util.UUID;
++
++@Provider
++public class ApiResponseFilter implements ContainerResponseFilter {
++    @Override
++    public void filter(ContainerRequestContext request, ContainerResponseContext response) {
++        response.getHeaders().putSingle("Cache-Control", "no-store");
++        if (response.getStatus() >= 400 && !(response.getEntity() instanceof ApiError)) {
++            var error = new ApiError("HTTP_" + response.getStatus(), response.getStatusInfo().getReasonPhrase(),
++                    UUID.randomUUID().toString());
++            response.setEntity(error, null, MediaType.APPLICATION_JSON_TYPE);
++        }
++    }
++}
+diff --git a/src/main/java/org/reliefmatch/api/JsonBody.java b/src/main/java/org/reliefmatch/api/JsonBody.java
+new file mode 100644
+index 0000000..1097a6c
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/api/JsonBody.java
+@@ -0,0 +1,30 @@
++package org.reliefmatch.api;
++
++import jakarta.json.Json;
++import jakarta.json.JsonException;
++import jakarta.json.JsonObject;
++import jakarta.json.stream.JsonParser;
++import java.io.StringReader;
++import static org.reliefmatch.api.ApiError.invalid;
++
++public final class JsonBody {
++    private JsonBody() {}
++
++    public static JsonObject parse(String body) {
++        if (body == null || body.isBlank()) {
++            throw invalid("A JSON object is required.");
++        }
++        try (var parser = Json.createParser(new StringReader(body))) {
++            if (parser.next() != JsonParser.Event.START_OBJECT) {
++                throw invalid("A JSON object is required.");
++            }
++            var value = parser.getObject();
++            if (parser.hasNext()) {
++                throw invalid("Send one JSON object per request.");
++            }
++            return value;
++        } catch (JsonException malformed) {
++            throw invalid("Malformed JSON.");
++        }
++    }
++}
+diff --git a/src/main/java/org/reliefmatch/auth/AuthResource.java b/src/main/java/org/reliefmatch/auth/AuthResource.java
+new file mode 100644
+index 0000000..5407e30
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/auth/AuthResource.java
+@@ -0,0 +1,82 @@
++package org.reliefmatch.auth;
++
++import jakarta.annotation.Resource;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.ws.rs.Consumes;
++import jakarta.ws.rs.POST;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.MediaType;
++import java.nio.charset.StandardCharsets;
++import java.sql.SQLException;
++import javax.sql.DataSource;
++import org.eclipse.microprofile.openapi.annotations.Operation;
++import org.eclipse.microprofile.openapi.annotations.media.Content;
++import org.eclipse.microprofile.openapi.annotations.media.Schema;
++import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
++import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
++import org.reliefmatch.api.ApiError;
++import org.reliefmatch.api.JsonBody;
++import org.reliefmatch.auth.Identity.Role;
++import static org.reliefmatch.api.ApiError.failure;
++import static org.reliefmatch.api.ApiError.invalid;
++
++@RequestScoped
++@Path("auth")
++@Produces(MediaType.APPLICATION_JSON)
++public class AuthResource {
++    @Schema(requiredProperties = {"username", "password"})
++    public record Credentials(String username, @Schema(writeOnly = true) String password) {}
++
++    @Resource(lookup = "java:/jdbc/ReliefMatchDS")
++    DataSource database;
++
++    @Inject
++    UserSession session;
++
++    @POST
++    @Path("login")
++    @Consumes(MediaType.APPLICATION_JSON)
++    @Operation(summary = "Start a new session with a demo account")
++    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = Credentials.class)))
++    @APIResponse(responseCode = "400", description = "Invalid input",
++            content = @Content(schema = @Schema(implementation = ApiError.class)))
++    @APIResponse(responseCode = "200", description = "Session established",
++            content = @Content(schema = @Schema(implementation = Identity.class)))
++    @APIResponse(responseCode = "401", description = "Invalid credentials",
++            content = @Content(schema = @Schema(implementation = ApiError.class)))
++    public Identity login(String body) throws SQLException {
++        var json = JsonBody.parse(body);
++        var input = new Credentials(json.getString("username", null), json.getString("password", null));
++        if (input.username() == null || input.username().isBlank()
++                || input.password() == null || input.password().isEmpty()
++                || input.password().getBytes(StandardCharsets.UTF_8).length > 72
++                || input.password().contains("\0") || input.username().contains("\0")) {
++            throw invalid("Provide a username and password (up to 72 bytes).");
++        }
++        try (var connection = database.getConnection(); var query = connection.prepareStatement("""
++                SELECT role, organization_id FROM demo_account
++                WHERE username = ? AND password_hash = crypt(?, password_hash)
++                """)) {
++            query.setString(1, input.username());
++            query.setString(2, input.password());
++            try (var result = query.executeQuery()) {
++                if (!result.next()) {
++                    throw failure(401, "INVALID_CREDENTIALS", "Incorrect username or password.");
++                }
++                var identity = new Identity(input.username(), Role.valueOf(result.getString(1)), result.getLong(2));
++                session.start(identity);
++                return identity;
++            }
++        }
++    }
++
++    @POST
++    @Path("logout")
++    @Operation(summary = "End the current session")
++    @APIResponse(responseCode = "204", description = "Session ended")
++    public void logout() {
++        session.end();
++    }
++}
+diff --git a/src/main/java/org/reliefmatch/auth/Identity.java b/src/main/java/org/reliefmatch/auth/Identity.java
+new file mode 100644
+index 0000000..36267bc
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/auth/Identity.java
+@@ -0,0 +1,7 @@
++package org.reliefmatch.auth;
++
++import java.io.Serializable;
++
++public record Identity(String username, Role role, long organizationId) implements Serializable {
++    public enum Role { PROVIDER, COORDINATOR, SITE }
++}
+diff --git a/src/main/java/org/reliefmatch/auth/UserSession.java b/src/main/java/org/reliefmatch/auth/UserSession.java
+new file mode 100644
+index 0000000..4621431
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/auth/UserSession.java
+@@ -0,0 +1,39 @@
++package org.reliefmatch.auth;
++
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.servlet.http.HttpServletRequest;
++import java.util.Arrays;
++import org.reliefmatch.auth.Identity.Role;
++import static org.reliefmatch.api.ApiError.failure;
++
++@RequestScoped
++public class UserSession {
++    private static final String KEY = Identity.class.getName();
++
++    @Inject
++    HttpServletRequest request;
++
++    void start(Identity identity) {
++        end();
++        request.getSession(true).setAttribute(KEY, identity);
++    }
++
++    void end() {
++        var session = request.getSession(false);
++        if (session != null) {
++            session.invalidate();
++        }
++    }
++
++    public Identity require(Role... allowed) {
++        var session = request.getSession(false);
++        if (session == null || !(session.getAttribute(KEY) instanceof Identity identity)) {
++            throw failure(401, "UNAUTHENTICATED", "Sign in to continue.");
++        }
++        if (!Arrays.asList(allowed).contains(identity.role())) {
++            throw failure(403, "FORBIDDEN", "This role cannot perform the requested action.");
++        }
++        return identity;
++    }
++}
+diff --git a/src/main/java/org/reliefmatch/supply/Registration.java b/src/main/java/org/reliefmatch/supply/Registration.java
+new file mode 100644
+index 0000000..fbb9daa
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/supply/Registration.java
+@@ -0,0 +1,67 @@
++package org.reliefmatch.supply;
++
++import jakarta.json.JsonNumber;
++import jakarta.json.JsonObject;
++import jakarta.json.JsonString;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.Map;
++import java.util.Set;
++import org.eclipse.microprofile.openapi.annotations.media.Schema;
++import static org.reliefmatch.api.ApiError.invalid;
++
++@Schema(requiredProperties = {"category", "unit", "quantity", "region", "expiryDate"})
++public record Registration(
++        @Schema(enumeration = {"WATER", "FOOD", "BLANKET"}) String category,
++        @Schema(enumeration = {"BOX", "PACK", "PIECE"}) String unit,
++        @Schema(minimum = "1", maximum = "2147483647") int quantity,
++        @Schema(enumeration = {"NORTH", "SOUTH", "EAST", "WEST", "CENTRAL"}) String region,
++        LocalDate expiryDate) {
++    private static final Map<String, String> UNITS = Map.of("WATER", "BOX", "FOOD", "PACK", "BLANKET", "PIECE");
++    private static final Set<String> REGIONS = Set.of("NORTH", "SOUTH", "EAST", "WEST", "CENTRAL");
++    private static final Set<String> FIELDS = Set.of("category", "unit", "quantity", "region", "expiryDate");
++
++    static Registration parse(JsonObject input, LocalDate today) {
++        if (input == null || !input.keySet().equals(FIELDS)) {
++            throw invalid("Provide only category, unit, quantity, region and expiryDate.");
++        }
++        String category = text(input, "category");
++        String unit = text(input, "unit");
++        if (!unit.equals(UNITS.get(category))) {
++            throw invalid("Expected WATER/BOX, FOOD/PACK or BLANKET/PIECE.");
++        }
++        String region = text(input, "region");
++        if (!REGIONS.contains(region)) {
++            throw invalid("Unknown region.");
++        }
++        if (!(input.get("quantity") instanceof JsonNumber number) || !number.isIntegral()) {
++            throw invalid("Quantity must be an integer.");
++        }
++        int quantity;
++        try {
++            quantity = number.intValueExact();
++        } catch (ArithmeticException overflow) {
++            throw invalid("Quantity exceeds the integer range.");
++        }
++        if (quantity <= 0) {
++            throw invalid("Quantity must be positive.");
++        }
++        LocalDate expiry;
++        try {
++            expiry = LocalDate.parse(text(input, "expiryDate"));
++        } catch (DateTimeParseException badDate) {
++            throw invalid("Use a valid expiry date in YYYY-MM-DD format.");
++        }
++        if (expiry.isBefore(today) || expiry.getYear() > 9999) {
++            throw invalid("Expiry must be today or later, with a four-digit year.");
++        }
++        return new Registration(category, unit, quantity, region, expiry);
++    }
++
++    private static String text(JsonObject input, String key) {
++        if (input.get(key) instanceof JsonString value) {
++            return value.getString();
++        }
++        throw invalid(key + " must be a string.");
++    }
++}
+diff --git a/src/main/java/org/reliefmatch/supply/SupplyBatch.java b/src/main/java/org/reliefmatch/supply/SupplyBatch.java
+new file mode 100644
+index 0000000..6c486d5
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/supply/SupplyBatch.java
+@@ -0,0 +1,52 @@
++package org.reliefmatch.supply;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.Table;
++import jakarta.persistence.Version;
++import java.time.LocalDate;
++import org.eclipse.microprofile.openapi.annotations.media.Schema;
++
++@Entity
++@Table(name = "supply_batch")
++public class SupplyBatch {
++    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++    @Column(name = "organization_id", updatable = false)
++    private long organizationId;
++    private String category;
++    private String unit;
++    private String region;
++    @Column(name = "initial_quantity", updatable = false)
++    private int initialQuantity;
++    @Column(name = "remaining_quantity")
++    private int remainingQuantity;
++    @Column(name = "expiry_date")
++    private LocalDate expiryDate;
++    @Version
++    private long version;
++
++    protected SupplyBatch() {}
++
++    SupplyBatch(long organizationId, Registration registration) {
++        this.organizationId = organizationId;
++        category = registration.category();
++        unit = registration.unit();
++        region = registration.region();
++        initialQuantity = registration.quantity();
++        remainingQuantity = initialQuantity;
++        expiryDate = registration.expiryDate();
++    }
++
++    @Schema(name = "SupplyBatch")
++    public record View(Long id, long organizationId, String category, String unit, String region,
++                       int initialQuantity, int remainingQuantity, LocalDate expiryDate, boolean available) {}
++
++    public View snapshot(LocalDate today) {
++        return new View(id, organizationId, category, unit, region, initialQuantity, remainingQuantity,
++                expiryDate, remainingQuantity > 0 && !expiryDate.isBefore(today));
++    }
++}
+diff --git a/src/main/java/org/reliefmatch/supply/SupplyResource.java b/src/main/java/org/reliefmatch/supply/SupplyResource.java
+new file mode 100644
+index 0000000..1d3abb9
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/supply/SupplyResource.java
+@@ -0,0 +1,78 @@
++package org.reliefmatch.supply;
++
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.ws.rs.Consumes;
++import jakarta.ws.rs.DefaultValue;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.POST;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.QueryParam;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import java.util.List;
++import org.eclipse.microprofile.openapi.annotations.Operation;
++import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
++import org.eclipse.microprofile.openapi.annotations.media.Content;
++import org.eclipse.microprofile.openapi.annotations.media.ExampleObject;
++import org.eclipse.microprofile.openapi.annotations.media.Schema;
++import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
++import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
++import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
++import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
++import org.reliefmatch.api.ApiError;
++import org.reliefmatch.api.JsonBody;
++import static org.reliefmatch.api.ApiError.invalid;
++
++@RequestScoped
++@Path("supplies")
++@Produces(MediaType.APPLICATION_JSON)
++@SecurityRequirement(name = "session")
++@APIResponse(responseCode = "400", description = "Invalid input", content = @Content(
++        schema = @Schema(implementation = ApiError.class), examples = @ExampleObject(name = "invalidQuantity", value =
++        """
++        {"code":"INVALID_INPUT","message":"Quantity must be positive.","requestId":"ee02ab84-4108-4c8d-87b5-4700e8572ef5"}
++        """)))
++@APIResponse(responseCode = "401", description = "Login required",
++        content = @Content(schema = @Schema(implementation = ApiError.class)))
++@APIResponse(responseCode = "403", description = "Role denied",
++        content = @Content(schema = @Schema(implementation = ApiError.class)))
++public class SupplyResource {
++    @Inject
++    SupplyService service;
++
++    @GET
++    @Operation(summary = "List own organisation's batches or all batches for coordinators, ordered by ID")
++    @APIResponse(responseCode = "200", description = "Visible inventory", content = @Content(
++            schema = @Schema(type = SchemaType.ARRAY, implementation = SupplyBatch.View.class)))
++    public List<SupplyBatch.View> list(
++            @Parameter(description = "Only in-stock batches valid today in Asia/Shanghai", schema = @Schema(type = SchemaType.BOOLEAN))
++            @QueryParam("availableOnly") @DefaultValue("false") String availableOnly,
++            @Parameter(schema = @Schema(type = SchemaType.INTEGER, minimum = "1", maximum = "100"))
++            @QueryParam("limit") @DefaultValue("50") String limit,
++            @Parameter(schema = @Schema(type = SchemaType.INTEGER, minimum = "0"))
++            @QueryParam("offset") @DefaultValue("0") String offset) {
++        if (!"true".equals(availableOnly) && !"false".equals(availableOnly)) {
++            throw invalid("Use true or false for availableOnly.");
++        }
++        try {
++            return service.list(Boolean.parseBoolean(availableOnly), Integer.parseInt(limit), Integer.parseInt(offset));
++        } catch (NumberFormatException badPage) {
++            throw invalid("Use integers for limit and offset.");
++        }
++    }
++
++    @POST
++    @Consumes(MediaType.APPLICATION_JSON)
++    @Operation(summary = "Register a new batch for the signed-in provider's organisation")
++    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = Registration.class),
++            examples = @ExampleObject(name = "water", value = """
++                    {"category":"WATER","unit":"BOX","quantity":12,"region":"NORTH","expiryDate":"2030-06-01"}
++                    """)))
++    @APIResponse(responseCode = "201", description = "Registered batch", content = @Content(
++            schema = @Schema(implementation = SupplyBatch.View.class)))
++    public Response register(String input) {
++        return Response.status(Response.Status.CREATED).entity(service.register(JsonBody.parse(input))).build();
++    }
++}
+diff --git a/src/main/java/org/reliefmatch/supply/SupplyService.java b/src/main/java/org/reliefmatch/supply/SupplyService.java
+new file mode 100644
+index 0000000..6720037
+--- /dev/null
++++ b/src/main/java/org/reliefmatch/supply/SupplyService.java
+@@ -0,0 +1,59 @@
++package org.reliefmatch.supply;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.inject.Inject;
++import jakarta.json.JsonObject;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.PersistenceContext;
++import jakarta.transaction.Transactional;
++import java.time.LocalDate;
++import java.time.ZoneId;
++import java.util.List;
++import org.reliefmatch.auth.UserSession;
++import static org.reliefmatch.api.ApiError.invalid;
++import static org.reliefmatch.auth.Identity.Role.COORDINATOR;
++import static org.reliefmatch.auth.Identity.Role.PROVIDER;
++
++@ApplicationScoped
++public class SupplyService {
++    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
++
++    @PersistenceContext
++    EntityManager entities;
++
++    @Inject
++    UserSession session;
++
++    @Transactional
++    public SupplyBatch.View register(JsonObject input) {
++        var provider = session.require(PROVIDER);
++        var today = LocalDate.now(BUSINESS_ZONE);
++        var batch = new SupplyBatch(provider.organizationId(), Registration.parse(input, today));
++        entities.persist(batch);
++        return batch.snapshot(today);
++    }
++
++    public List<SupplyBatch.View> list(boolean availableOnly, int limit, int offset) {
++        var viewer = session.require(PROVIDER, COORDINATOR);
++        if (limit < 1 || limit > 100 || offset < 0) {
++            throw invalid("Use limit 1 to 100 and a non-negative offset.");
++        }
++        var today = LocalDate.now(BUSINESS_ZONE);
++        String jpql = "SELECT b FROM SupplyBatch b WHERE 1=1";
++        if (viewer.role() == PROVIDER) {
++            jpql += " AND b.organizationId = :owner";
++        }
++        if (availableOnly) {
++            jpql += " AND b.remainingQuantity > 0 AND b.expiryDate >= :today";
++        }
++        var query = entities.createQuery(jpql + " ORDER BY b.id", SupplyBatch.class);
++        if (viewer.role() == PROVIDER) {
++            query.setParameter("owner", viewer.organizationId());
++        }
++        if (availableOnly) {
++            query.setParameter("today", today);
++        }
++        return query.setFirstResult(offset).setMaxResults(limit).getResultList().stream()
++                .map(batch -> batch.snapshot(today)).toList();
++    }
++}

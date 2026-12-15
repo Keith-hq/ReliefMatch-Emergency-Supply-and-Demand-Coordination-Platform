@@ -1,0 +1,423 @@
+commit 9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f
+subject Exercise stock validation, session boundaries, persistence and JMS in CI
+---
+ .github/workflows/verify.yml                       |  17 +++
+ README.md                                          |  17 +++
+ pom.xml                                            |   6 ++
+ scripts/check-stock.sql                            |  32 ++++++
+ scripts/integration.sh                             |  25 +++++
+ scripts/jms-smoke.sh                               |  46 ++++++++
+ scripts/smoke.py                                   | 120 +++++++++++++++++++++
+ .../java/org/reliefmatch/api/HealthResource.java   |  14 ++-
+ .../java/org/reliefmatch/supply/SupplyBatch.java   |   5 +-
+ .../org/reliefmatch/supply/RegistrationTest.java   |  62 +++++++++++
+ 10 files changed, 340 insertions(+), 4 deletions(-)
+
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+new file mode 100644
+index 0000000..61b4779
+--- /dev/null
++++ b/.github/workflows/verify.yml
+@@ -0,0 +1,17 @@
++name: Verify ReliefMatch
++on:
++  pull_request:
++  push:
++    branches: [master]
++permissions:
++  contents: read
++jobs:
++  verify:
++    runs-on: ubuntu-latest
++    timeout-minutes: 20
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Build, run unit tests and exercise the Compose stack
++        run: ./scripts/integration.sh
+diff --git a/README.md b/README.md
+index c11b2ec..8bc1313 100644
+--- a/README.md
++++ b/README.md
+@@ -57,0 +58,17 @@ await post('auth/logout', {})
++
++## Verification
++
++Run `mvn clean verify` with Java 21 and Maven 3.9.9 for JUnit tests and the WAR. The container build runs `mvn verify` as well. For the complete test suite, install Python 3.9+ with time zone data and run
++
++```sh
++./scripts/integration.sh
++```
++
++The script uses a separate Compose project, an ephemeral loopback port and disposable volumes. It tests database constraints, real HTTP sessions, role and organisation isolation, registration, expiry, pagination and concurrent inserts. A temporary startup bean sends a uniquely tagged JMS message, receives that message and is undeployed. The test recreates both containers and checks the saved batch again. The exit handler removes only the test project. GitHub Actions runs these checks on pull requests and pushes to `master`.
++
++## Demo checklist
++
++1. Build the images while online. Run `docker compose ps` and confirm that both services are healthy. Open `/openapi?format=JSON` to check the API and inspect the registration example.
++2. Register a batch as `provider`. Record its ID. Check that `partner` sees only its own stock and `coordinator` can read the registered batch. Show the `403` for a write by the coordinator.
++3. Recreate the application with `docker compose up -d --force-recreate --wait app`. Sign in again and check the same batch. For a port conflict, export a free `APP_PORT` and repeat the startup command.
++4. If the network is unavailable, use the prebuilt images with `docker compose up --no-build --pull never -d --wait`. If login fails, check the pairing of `.env` and the original database volume. Preserve the volume while investigating.
+diff --git a/pom.xml b/pom.xml
+index dc09eb3..04d3e56 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -33,0 +34,6 @@
++    <dependency>
++      <groupId>org.eclipse.parsson</groupId>
++      <artifactId>parsson</artifactId>
++      <version>1.1.7</version>
++      <scope>test</scope>
++    </dependency>
+diff --git a/scripts/check-stock.sql b/scripts/check-stock.sql
+new file mode 100644
+index 0000000..814d382
+--- /dev/null
++++ b/scripts/check-stock.sql
+@@ -0,0 +1,32 @@
++\set ON_ERROR_STOP on
++BEGIN;
++SET LOCAL ROLE relief_app;
++DO $$
++DECLARE
++    batch_id bigint;
++BEGIN
++    INSERT INTO supply_batch (organization_id, category, unit, region, initial_quantity, remaining_quantity, expiry_date)
++    VALUES (1, 'WATER', 'BOX', 'NORTH', 5, 5, CURRENT_DATE) RETURNING id INTO batch_id;
++    BEGIN
++        UPDATE supply_batch SET remaining_quantity = -1 WHERE id = batch_id;
++        RAISE EXCEPTION 'negative stock accepted';
++    EXCEPTION WHEN check_violation THEN NULL;
++    END;
++    BEGIN
++        UPDATE supply_batch SET remaining_quantity = 6 WHERE id = batch_id;
++        RAISE EXCEPTION 'excess stock accepted';
++    EXCEPTION WHEN check_violation THEN NULL;
++    END;
++    BEGIN
++        UPDATE supply_batch SET initial_quantity = 8 WHERE id = batch_id;
++        RAISE EXCEPTION 'initial quantity editable';
++    EXCEPTION WHEN insufficient_privilege THEN NULL;
++    END;
++END $$;
++ROLLBACK;
++
++-- Return the two fixture IDs to the HTTP checks in the disposable test database.
++INSERT INTO supply_batch (organization_id, category, unit, region, initial_quantity, remaining_quantity, expiry_date)
++VALUES (1, 'WATER', 'BOX', 'NORTH', 5, 5, CURRENT_DATE - 1),
++       (1, 'FOOD', 'PACK', 'EAST', 10, 0, CURRENT_DATE + 30)
++RETURNING id;
+diff --git a/scripts/integration.sh b/scripts/integration.sh
+new file mode 100755
+index 0000000..d265721
+--- /dev/null
++++ b/scripts/integration.sh
+@@ -0,0 +1,25 @@
++#!/usr/bin/env bash
++set -euo pipefail
++cd "$(dirname "$0")/.."
++./scripts/setup.sh
++COMPOSE_PROJECT_NAME="reliefmatch-check-$(openssl rand -hex 6)"
++export COMPOSE_PROJECT_NAME
++export APP_PORT=0
++cleanup() {
++    if [ "$?" -ne 0 ]; then
++        docker compose logs --tail=100 app db || true
++    fi
++    docker compose down -v --remove-orphans --rmi local
++}
++trap cleanup EXIT
++run_http_checks() {
++    local address
++    address=$(docker compose port app 8080)
++    APP_PORT="${address##*:}" python3 scripts/smoke.py "$@"
++}
++
++docker compose up --build -d --wait --wait-timeout 180
++docker compose exec -T db psql -XqAt -U postgres -d reliefmatch < scripts/check-stock.sql | run_http_checks
++docker compose exec -T app bash -s < scripts/jms-smoke.sh
++docker compose up -d --force-recreate --wait --wait-timeout 180
++run_http_checks --after-restart
+diff --git a/scripts/jms-smoke.sh b/scripts/jms-smoke.sh
+new file mode 100755
+index 0000000..f52b78f
+--- /dev/null
++++ b/scripts/jms-smoke.sh
+@@ -0,0 +1,46 @@
++#!/usr/bin/env bash
++# Run inside a disposable WildFly instance with an idle AllocationEvents queue.
++set -euo pipefail
++work=$(mktemp -d)
++name="relief-probe-${work##*.}.jar"
++admin=("$JBOSS_HOME/bin/jboss-cli.sh" --connect --controller="${WILDFLY_CONTROLLER:-127.0.0.1:9990}")
++trap 'rm -rf "$work"' EXIT
++cd "$work"
++cat > QueueProbe.java <<'JAVA'
++import jakarta.annotation.PostConstruct;
++import jakarta.annotation.Resource;
++import jakarta.ejb.Singleton;
++import jakarta.ejb.Startup;
++import jakarta.ejb.TransactionAttribute;
++import jakarta.ejb.TransactionAttributeType;
++import jakarta.jms.ConnectionFactory;
++import jakarta.jms.JMSContext;
++import jakarta.jms.Queue;
++import java.util.UUID;
++
++@Singleton @Startup
++@TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
++public class QueueProbe {
++    @Resource(lookup="java:/ConnectionFactory") ConnectionFactory factory;
++    @Resource(lookup="java:/jms/queue/AllocationEvents") Queue queue;
++
++    @PostConstruct
++    public void verify() {
++        String id = UUID.randomUUID().toString();
++        try (JMSContext context = factory.createContext();
++             var consumer = context.createConsumer(queue, "JMSCorrelationID = '" + id + "'")) {
++            context.createProducer().setJMSCorrelationID(id).send(queue, id);
++            if (!id.equals(consumer.receiveBody(String.class, 5000))) {
++                throw new IllegalStateException("JMS round trip failed");
++            }
++        }
++    }
++}
++JAVA
++api="$JBOSS_HOME/modules/system/layers/base/jakarta"
++cp=$(printf '%s:' "$api"/{annotation,ejb,jms}/api/main/*.jar)
++javac -classpath "$cp" QueueProbe.java
++jar --create --file "$name" QueueProbe.class
++"${admin[@]}" --command="deploy $work/$name"
++"${admin[@]}" --command="undeploy $name"
++echo 'PASS AllocationEvents JMS send, receive and probe removal'
+diff --git a/scripts/smoke.py b/scripts/smoke.py
+new file mode 100644
+index 0000000..71475a4
+--- /dev/null
++++ b/scripts/smoke.py
+@@ -0,0 +1,120 @@
++"""Exercise the deployed API on an isolated database. Use scripts/integration.sh."""
++import json
++import os
++import sys
++from concurrent.futures import ThreadPoolExecutor
++from datetime import datetime
++from http.cookiejar import CookieJar
++from pathlib import Path
++from urllib.error import HTTPError
++from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
++from uuid import UUID
++from zoneinfo import ZoneInfo
++
++settings = dict(line.split('=', 1) for line in Path('.env').read_text().splitlines() if '=' in line)
++settings.update(os.environ)
++base = 'http://127.0.0.1:' + settings.get('APP_PORT', '18080')
++saved = Path('target/smoke-batch.json')
++
++
++class Client:
++    def __init__(self):
++        self.http = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
++
++    def call(self, path, expected=200, body=None):
++        data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
++        request = Request(base + path, data=data, headers={'Content-Type': 'application/json'})
++        try:
++            response = self.http.open(request, timeout=12)
++        except HTTPError as failure:
++            response = failure
++        with response:
++            assert response.status == expected, (path, response.status, expected)
++            if expected == 204:
++                return
++            result = json.load(response)
++            if expected >= 400:
++                assert result['code'] and result['message'] and UUID(result['requestId'])
++            return result
++
++    def login(self, name):
++        payload = {'username': name, 'password': settings[name.upper() + '_PASSWORD']}
++        user = self.call('/api/auth/login', 200, payload)
++        assert user['username'] == name and 'password' not in user
++        return user
++
++    def batches(self, query=''):
++        return {row['id']: row for row in self.call('/api/supplies?limit=100' + query)}
++
++
++def verify():
++    expired, depleted = map(int, sys.stdin.read().split())
++    provider, partner, coordinator, site = [Client() for _ in range(4)]
++    assert provider.call('/api/health')['queue'] == 'AllocationEvents'
++    spec = provider.call('/openapi?format=JSON')['paths']
++    post = spec['/api/supplies']['post']
++    assert {'201', '400', '401', '403'} <= post['responses'].keys()
++    assert '204' in spec['/api/auth/logout']['post']['responses']
++    water = post['requestBody']['content']['application/json']['examples']['water']['value']
++    water['expiryDate'] = datetime.now(ZoneInfo('Asia/Shanghai')).date().isoformat()
++    print('PASS health and generated OpenAPI contract')
++
++    provider.call('/api/supplies', 401)
++    provider.call('/api/supplies', 401, water)
++    provider.call('/api/auth/login', 401, {'username': 'provider', 'password': 'wrong'})
++    owner = provider.login('provider')['organizationId']
++    other = partner.login('partner')['organizationId']
++    assert owner != other
++    assert coordinator.login('coordinator')['role'] == 'COORDINATOR'
++    assert site.login('site')['role'] == 'SITE'
++    coordinator.call('/api/supplies', 403, water)
++    site.call('/api/supplies', 403, water)
++    site.call('/api/supplies', 403)
++    print('PASS anonymous, invalid credentials and role restrictions')
++
++    before = provider.batches()
++    for bad in [b'', b'[]', b'{bad', {}, dict(water, quantity=1.5), dict(water, quantity=0),
++                dict(water, unit='PIECE'), dict(water, expiryDate='2000-01-01'), dict(water, organizationId=other)]:
++        provider.call('/api/supplies', 400, bad)
++    for query in ['limit=0', 'limit=101', 'offset=-1', 'offset=false', 'availableOnly=maybe']:
++        provider.call('/api/supplies?' + query, 400)
++    assert provider.batches() == before
++    print('PASS validation, ownership spoofing and unchanged inventory after rejection')
++
++    first = provider.call('/api/supplies', 201, water)
++    second = partner.call('/api/supplies', 201, dict(water, region='SOUTH'))
++    assert first['organizationId'] == owner and second['organizationId'] == other
++    assert first['initialQuantity'] == first['remainingQuantity'] == water['quantity']
++    assert first['available'] and first['expiryDate'] == water['expiryDate']
++    assert first['id'] not in partner.batches() and second['id'] not in provider.batches()
++    all_batches = coordinator.batches()
++    assert all_batches[first['id']] == first and all_batches[second['id']] == second
++    assert provider.call('/api/supplies?limit=1&offset=1') == list(provider.batches().values())[1:2]
++    assert not all_batches[expired]['available'] and not all_batches[depleted]['available']
++    eligible = coordinator.batches('&availableOnly=true')
++    assert first['id'] in eligible and expired not in eligible and depleted not in eligible
++    print('PASS organisation isolation, pagination, inclusive expiry, depleted and expired stock')
++
++    with ThreadPoolExecutor(max_workers=4) as pool:
++        rows = list(pool.map(lambda n: provider.call('/api/supplies', 201, dict(water, quantity=n)), range(1, 5)))
++    inventory = provider.batches()
++    assert len({row['id'] for row in rows}) == 4
++    assert [inventory[row['id']]['remainingQuantity'] for row in rows] == [1, 2, 3, 4]
++    provider.call('/api/auth/logout', 204, {})
++    provider.call('/api/supplies', 401)
++    print('PASS four concurrent registrations and session invalidation')
++    saved.parent.mkdir(exist_ok=True)
++    saved.write_text(json.dumps(first))
++
++
++if __name__ == '__main__':
++    if not __debug__:
++        raise RuntimeError('Run Python with assertions enabled')
++    if sys.argv[1:] == ['--after-restart']:
++        client = Client()
++        client.login('provider')
++        previous = json.loads(saved.read_text())
++        assert client.batches()[previous['id']] == previous
++        print('PASS inventory persisted across restart')
++    else:
++        verify()
+diff --git a/src/main/java/org/reliefmatch/api/HealthResource.java b/src/main/java/org/reliefmatch/api/HealthResource.java
+index 437d489..51ecf97 100644
+--- a/src/main/java/org/reliefmatch/api/HealthResource.java
++++ b/src/main/java/org/reliefmatch/api/HealthResource.java
+@@ -12 +11,0 @@ import java.sql.SQLException;
+-import java.util.Map;
+@@ -13,0 +13,3 @@ import javax.sql.DataSource;
++import org.eclipse.microprofile.openapi.annotations.media.Content;
++import org.eclipse.microprofile.openapi.annotations.media.Schema;
++import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
+@@ -24,0 +27,2 @@ public class HealthResource {
++    public record Health(String status, String queue) {}
++
+@@ -25,0 +30,4 @@ public class HealthResource {
++    @APIResponse(responseCode = "200", description = "Inventory table and queue binding available",
++            content = @Content(schema = @Schema(implementation = Health.class)))
++    @APIResponse(responseCode = "503", description = "Dependency unavailable",
++            content = @Content(schema = @Schema(implementation = ApiError.class)))
+@@ -29 +37 @@ public class HealthResource {
+-            return Response.ok(Map.of("status", "UP", "queue", events.getQueueName())).build();
++            return Response.ok(new Health("UP", events.getQueueName())).build();
+@@ -31 +39 @@ public class HealthResource {
+-            return Response.status(503).entity(Map.of("status", "DOWN")).build();
++            throw ApiError.failure(503, "NOT_READY", "Inventory database or queue binding unavailable.");
+diff --git a/src/main/java/org/reliefmatch/supply/SupplyBatch.java b/src/main/java/org/reliefmatch/supply/SupplyBatch.java
+index 6c486d5..2cb1a1c 100644
+--- a/src/main/java/org/reliefmatch/supply/SupplyBatch.java
++++ b/src/main/java/org/reliefmatch/supply/SupplyBatch.java
+@@ -19,0 +20 @@ public class SupplyBatch {
++    @Column(updatable = false)
+@@ -20,0 +22 @@ public class SupplyBatch {
++    @Column(updatable = false)
+@@ -21,0 +24 @@ public class SupplyBatch {
++    @Column(updatable = false)
+@@ -27 +30 @@ public class SupplyBatch {
+-    @Column(name = "expiry_date")
++    @Column(name = "expiry_date", updatable = false)
+diff --git a/src/test/java/org/reliefmatch/supply/RegistrationTest.java b/src/test/java/org/reliefmatch/supply/RegistrationTest.java
+new file mode 100644
+index 0000000..216b72c
+--- /dev/null
++++ b/src/test/java/org/reliefmatch/supply/RegistrationTest.java
+@@ -0,0 +1,62 @@
++package org.reliefmatch.supply;
++
++import jakarta.json.Json;
++import jakarta.json.JsonObject;
++import java.time.LocalDate;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.CsvSource;
++import org.junit.jupiter.params.provider.ValueSource;
++import org.reliefmatch.api.ApiError;
++import org.reliefmatch.api.JsonBody;
++import static org.junit.jupiter.api.Assertions.*;
++
++class RegistrationTest {
++    private static final LocalDate TODAY = LocalDate.of(2028, 2, 29);
++    private static final JsonObject WATER = JsonBody.parse("""
++            {"category":"WATER","unit":"BOX","quantity":12,"region":"NORTH","expiryDate":"2028-02-29"}
++            """);
++
++    @ParameterizedTest
++    @CsvSource({"WATER,BOX", "FOOD,PACK", "BLANKET,PIECE"})
++    void expiryIsInclusiveAndStockStartsAtFullQuantity(String category, String unit) {
++        var input = Json.createObjectBuilder(WATER).add("category", category).add("unit", unit).build();
++        var batch = new SupplyBatch(7, Registration.parse(input, TODAY));
++        var view = batch.snapshot(TODAY);
++        assertTrue(view.available());
++        assertEquals(7, view.organizationId());
++        assertEquals(12, view.initialQuantity());
++        assertEquals(view.initialQuantity(), view.remainingQuantity());
++        assertFalse(batch.snapshot(TODAY.plusDays(1)).available());
++    }
++
++    @ParameterizedTest
++    @ValueSource(strings = {"0", "-1", "1.5", "2147483648", "4294967297", "\"12\"", "true", "null"})
++    void rejectsInvalidOrOverflowingQuantities(String quantity) {
++        var value = JsonBody.parse("{\"quantity\":" + quantity + "}").get("quantity");
++        var input = Json.createObjectBuilder(WATER).add("quantity", value).build();
++        assertThrows(ApiError.Failure.class, () -> Registration.parse(input, TODAY));
++    }
++
++    @ParameterizedTest
++    @CsvSource({"category,OTHER", "unit,PACK", "region,UNKNOWN", "expiryDate,2028-02-28",
++            "expiryDate,2027-02-29", "expiryDate,+10000-01-01", "expiryDate,03/01/2028"})
++    void rejectsInvalidFields(String key, String value) {
++        var input = Json.createObjectBuilder(WATER).add(key, value).build();
++        assertThrows(ApiError.Failure.class, () -> Registration.parse(input, TODAY));
++    }
++
++    @Test
++    void clientsCannotSetOwnershipOrBalances() {
++        for (String key : new String[]{"organizationId", "initialQuantity", "remainingQuantity", "version", "id"}) {
++            var input = Json.createObjectBuilder(WATER).add(key, 1).build();
++            assertThrows(ApiError.Failure.class, () -> Registration.parse(input, TODAY));
++        }
++    }
++
++    @ParameterizedTest
++    @ValueSource(strings = {"", "[]", "null", "{bad", "{}{}", "{\"quantity\":12"})
++    void rejectsMissingOrMalformedObjects(String body) {
++        assertThrows(ApiError.Failure.class, () -> JsonBody.parse(body));
++    }
++}
