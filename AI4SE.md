@@ -146,6 +146,17 @@
 - **证据与提交**：代码修复提交 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`；变更见 [a559fbd.patch](docs/ai4se/commits/a559fbd.patch)。构建和集成测试摘要见 [2026-12-15-verification.md](docs/ai4se/evidence/2026-12-15-verification.md)。
 - **待办**：查明 Testcontainers 在当前 Docker Desktop 环境中无法识别 Docker 的原因，并补跑独立 Artemis 与 PostgreSQL 容器测试；记录团队对代码和运行结果的评审。
 
+### 2026-12-15｜诊断 Testcontainers Docker 探测失败
+
+- **目标**：回答黄奇关于 3 项 Testcontainers 测试为何跳过、是否为 Docker 路径缺失的问题。
+- **工具或模型**：Codex；具体模型标识未核实。检查 Docker Desktop 命名管道、本地 Docker CLI、Testcontainers 1.20.6 和 docker-java 3.4.1。
+- **关键交互**：用户询问独立 Testcontainers 用例跳过原因及 Docker 路径。AI 检查 Failsafe 报告、当前 Docker context 和命名管道，并临时强制运行 PostgreSQL 容器测试、打开 Testcontainers 日志。
+- **AI 贡献与产出**：确认各 Docker 命名管道均存在，且 Docker CLI 可通过它们读取 Docker 信息。Java 探测策略连接后收到 HTTP 400 和空的 Docker `Info` 数据，响应标签指向 Docker Desktop `docker_cli` 代理。该证据排除了路径不存在，具体代理与 docker-java 互操作原因仍未确认。
+- **团队决定及原因**：本次未作出团队实现决定。临时强制测试和日志依赖已撤销，没有保留应用源码改动。
+- **审查与验证**：Failsafe 原报告的跳过原因是 `disabledWithoutDocker is true and Docker is not available`。强制运行进一步显示 `EnvironmentAndSystemPropertyClientProviderStrategy` 和 `NpipeSocketClientProviderStrategy` 均在 Docker `/info` 探测中收到 HTTP 400。Docker CLI 可通过当前 Desktop Linux context 和 `docker_engine` 管道成功访问 Docker。诊断没有确认 HTTP 400 的更深层来源。
+- **证据与提交**：诊断摘要见 [Testcontainers 诊断记录](docs/ai4se/evidence/2026-12-15-testcontainers-diagnosis.md)，先前构建和应用端到端验证见 [验证记录](docs/ai4se/evidence/2026-12-15-verification.md)。相关应用代码提交为 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`；本次诊断未产生应用代码提交。
+- **待办**：核对 Docker Desktop 与 Testcontainers/docker-java 的命名管道兼容性，找到能为 Java Docker 客户端返回有效 Engine API 响应的端点后重跑 3 个用例。
+
 ## 交付
 
 ### 2026-12-14｜关联项目 GitHub 仓库
