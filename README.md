@@ -72,3 +72,5 @@ The script uses a separate Compose project, an ephemeral loopback port and dispo
 2. Register a batch as `provider`. Record its ID. Check that `partner` sees only its own stock and `coordinator` can read the registered batch. Show the `403` for a write by the coordinator.
 3. Recreate the application with `docker compose up -d --force-recreate --wait app`. Sign in again and check the same batch. For a port conflict, export a free `APP_PORT` and repeat the startup command.
 4. If the network is unavailable, use the prebuilt images with `docker compose up --no-build --pull never -d --wait`. If login fails, check the pairing of `.env` and the original database volume. Preserve the volume while investigating.
+
+[Platform presentation and Q&A](docs/platform-demo.md) · [Verification evidence](docs/ai4se/evidence/platform-checks.md)

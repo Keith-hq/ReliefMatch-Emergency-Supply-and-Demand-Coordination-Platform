@@ -35,3 +35,7 @@ PASS inventory persisted across restart
 ```
 
 Use `./scripts/integration.sh` for the disposable Compose suite. The database-only outage was an additional manual service check. Allocation contention, Outbox retries, notification deduplication and the browser workflow still require the corresponding application modules.
+
+## Continuous integration
+
+[GitHub Actions verification on 15 December 2026](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49471789269/job/152293692486) completed successfully in 74 seconds. The runner built the image, passed all 25 unit tests and ran the HTTP, database and JMS checks on a fresh Compose project. Both containers returned to healthy status after recreation. The stored batch matched the original response. The job removed the temporary containers and both data volumes.

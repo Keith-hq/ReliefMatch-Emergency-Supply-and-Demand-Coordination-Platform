@@ -55,3 +55,9 @@
 - **审查与验证**：通过 `git status` 确认操作前当前目录尚未初始化 Git，通过远程引用和仓库信息检查确认远端原为空且公开。首次 SHA-256 提交已通过 SSH 推送，Git 显示本地 `master` 跟踪 `origin/master`。
 - **证据与提交**：首次提交 `b8e137c0894f5a3053853859a5a362f834710c44960d3c7e0f6d581c2723dc8f`；提交变更见 [b8e137c.patch](docs/ai4se/commits/b8e137c.patch)。
 - **待办**：后续阶段继续补充对应的提交及验证证据。
+
+### 2026-12-15｜平台联调交付与演示准备
+
+- **目标与交互**　用户选择“推送独立分支，开一个 PR 供队友评审”。Codex（GPT-6）将平台、物资模块与验证脚本提交至 `platform/supply-batches`，发起 [PR #1](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/1)，并准备[英文演示提纲](docs/platform-demo.md)。
+- **交付与验证**　[运行说明和演示检查清单](README.md)、[CI 配置](.github/workflows/verify.yml)及集成脚本对应提交 [9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f](docs/ai4se/commits/9e062b9.patch)。[GitHub Actions 验证](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49471789269/job/152293692486)通过。日志确认 25 个单元测试通过、容器健康、权限与物资测试通过、JMS 消息收发成功、容器重建后库存一致，退出时已清理测试卷。
+- **团队决定**　已按用户授权提交评审，团队验收与现场排练待完成。
