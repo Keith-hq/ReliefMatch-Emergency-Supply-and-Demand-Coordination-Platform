@@ -135,6 +135,17 @@
 - **证据与提交**：实现及部署源码见 `reliefmatch/src/`、`reliefmatch/docker/`、`reliefmatch/scripts/`；测试源码见 `reliefmatch/src/test/java/`；首版实现提交及脱敏变更证据见 `3355d8ef50f5c2e5af3fb083ecc90d7a5cde2b75fa5e7a76818f2183263a4dea` 和 [3355d8e.patch](docs/ai4se/commits/3355d8e.patch)。
 - **待办**：运行单元和 PostgreSQL/JMS/API 集成测试，核对运行日志和失败恢复行为；保存结果并记录团队审核。
 
+### 2026-12-15｜修复验证中发现的运行问题
+
+- **目标**：根据黄奇要求运行构建与测试，修复实际启动和集成验证中发现的阻断问题。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Maven、PowerShell、Docker Compose 及 Docker Desktop。
+- **关键交互**：初次直接调用 `mvn` 时发现 Maven 未加入 PATH，随后使用项目配置的 Maven 3.9.9 路径运行。完整验证先后暴露 WildFly 文件权限、PostgreSQL 驱动模块依赖、匿名健康检查路径、端到端响应解析以及 JMS 会话事务错误；继续修复并重跑验证。端到端通知断言也改为只匹配本轮随机类别，覆盖并发分配的通知。
+- **AI 贡献与产出**：修正 [Dockerfile](reliefmatch/Dockerfile)、PostgreSQL 模块配置、验证脚本、认证过滤器、Outbox/JMS 处理和应用端到端测试。验证脚本现报告 Testcontainers 跳过数量，端到端测试逐项检查本轮通知。
+- **团队决定及原因**：用户要求运行验证并授权修复执行过程中发现的问题；未作出新的业务规则决定，团队成员审查状态未提供。
+- **审查与验证**：最终运行 `reliefmatch/scripts/verify.ps1` 退出码为 0。Maven 编译 47 个应用源码文件和 5 个测试文件，7 项单元测试全部通过。Docker 构建成功，PostgreSQL readiness 与应用 readiness 通过。`ApplicationEndToEndIT` 的 1 项测试通过，实际验证 Compose PostgreSQL、WildFly Artemis 通知、并发分配及本轮 4 条业务通知。独立 `ArtemisJmsIT` 1 项和 `PostgresSchemaIT` 2 项被跳过，Failsafe 原因是 `disabledWithoutDocker is true and Docker is not available`。验证摘要保存于 [2026-12-15 验证记录](docs/ai4se/evidence/2026-12-15-verification.md)。
+- **证据与提交**：代码修复提交 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`；变更见 [a559fbd.patch](docs/ai4se/commits/a559fbd.patch)。构建和集成测试摘要见 [2026-12-15-verification.md](docs/ai4se/evidence/2026-12-15-verification.md)。
+- **待办**：查明 Testcontainers 在当前 Docker Desktop 环境中无法识别 Docker 的原因，并补跑独立 Artemis 与 PostgreSQL 容器测试；记录团队对代码和运行结果的评审。
+
 ## 交付
 
 ### 2026-12-14｜关联项目 GitHub 仓库
