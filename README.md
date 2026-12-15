@@ -55,3 +55,20 @@ await post('auth/logout', {})
 ```
 
 `GET /api/supplies` includes depleted and expired batches. `availableOnly=true` narrows it to current stock. Use `offset` and `limit` for pages of up to 100 rows. Each successful registration creates a new batch. On a lost response, check the inventory before resubmitting.
+
+## Verification
+
+Run `mvn clean verify` with Java 21 and Maven 3.9.9 for JUnit tests and the WAR. The container build runs `mvn verify` as well. For the complete test suite, install Python 3.9+ with time zone data and run
+
+```sh
+./scripts/integration.sh
+```
+
+The script uses a separate Compose project, an ephemeral loopback port and disposable volumes. It tests database constraints, real HTTP sessions, role and organisation isolation, registration, expiry, pagination and concurrent inserts. A temporary startup bean sends a uniquely tagged JMS message, receives that message and is undeployed. The test recreates both containers and checks the saved batch again. The exit handler removes only the test project. GitHub Actions runs these checks on pull requests and pushes to `master`.
+
+## Demo checklist
+
+1. Build the images while online. Run `docker compose ps` and confirm that both services are healthy. Open `/openapi?format=JSON` to check the API and inspect the registration example.
+2. Register a batch as `provider`. Record its ID. Check that `partner` sees only its own stock and `coordinator` can read the registered batch. Show the `403` for a write by the coordinator.
+3. Recreate the application with `docker compose up -d --force-recreate --wait app`. Sign in again and check the same batch. For a port conflict, export a free `APP_PORT` and repeat the startup command.
+4. If the network is unavailable, use the prebuilt images with `docker compose up --no-build --pull never -d --wait`. If login fails, check the pairing of `.env` and the original database volume. Preserve the volume while investigating.

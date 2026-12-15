@@ -17,14 +17,17 @@ public class SupplyBatch {
     private Long id;
     @Column(name = "organization_id", updatable = false)
     private long organizationId;
+    @Column(updatable = false)
     private String category;
+    @Column(updatable = false)
     private String unit;
+    @Column(updatable = false)
     private String region;
     @Column(name = "initial_quantity", updatable = false)
     private int initialQuantity;
     @Column(name = "remaining_quantity")
     private int remainingQuantity;
-    @Column(name = "expiry_date")
+    @Column(name = "expiry_date", updatable = false)
     private LocalDate expiryDate;
     @Version
     private long version;
