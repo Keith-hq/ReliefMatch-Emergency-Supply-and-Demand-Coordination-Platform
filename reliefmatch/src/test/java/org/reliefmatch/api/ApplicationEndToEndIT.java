@@ -63,7 +63,7 @@ class ApplicationEndToEndIT {
         assertTrue(send("GET","/demands",shelter,null).body().contains("\"allocated\":4"));
 
         assertConcurrentLimit(coordinator,category+"_RACE",suffix);
-        awaitNotifications(coordinator,shelter,supplier);
+        awaitNotifications(coordinator,shelter,supplier,category);
     }
 
     private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
@@ -78,15 +78,22 @@ class ApplicationEndToEndIT {
         }finally{pool.shutdownNow();}
     }
 
-    private void awaitNotifications(String coordinator,String shelter,String supplier)throws Exception{
+    private void awaitNotifications(String coordinator,String shelter,String supplier,String category)throws Exception{
         long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(35);
         while(System.nanoTime()<until){
-            if(count(send("GET","/notifications",coordinator,null).body())>=3&&count(send("GET","/notifications",shelter,null).body())>=3&&count(send("GET","/notifications",supplier,null).body())>=3)return;
+            if(hasExpectedNotifications(coordinator,category)&&hasExpectedNotifications(shelter,category)&&hasExpectedNotifications(supplier,category))return;
             Thread.sleep(500);
         }
-        fail("JMS-confirmed and cancelled allocations did not produce notifications for every target role");
+        fail("JMS notifications for this run's allocations did not reach every target role");
     }
-    private static int count(String body){return (int) java.util.regex.Pattern.compile("\\\"eventId\\\"").matcher(body).results().count();}
+    private boolean hasExpectedNotifications(String token,String category)throws Exception{
+        String body=send("GET","/notifications",token,null).body();
+        return countCategory(body,category)>=3&&countCategory(body,category+"_RACE")>=1;
+    }
+    private static int countCategory(String body,String category){
+        String pattern="\\\"category\\\"\\s*:\\s*\\\""+java.util.regex.Pattern.quote(category)+"\\\"";
+        return (int)java.util.regex.Pattern.compile(pattern).matcher(body).results().count();
+    }
     private String login(String username)throws Exception{
         HttpResponse<String> response=send("POST","/auth/login",null,"{\"username\":\""+username+"\",\"password\":\""+password+"\"}");
         assertEquals(200,response.statusCode(),response.body());return json(response.body()).getString("accessToken");
@@ -101,13 +108,13 @@ class ApplicationEndToEndIT {
         return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
     }
     private static JsonObject json(String body){
-        String id=stringField(body,"id");String token=stringField(body,"accessToken");
+        String id=optionalStringField(body,"id");String token=optionalStringField(body,"accessToken");
         return new JsonObject(id,token);
     }
-    private static String stringField(String body,String field){
+    private static String optionalStringField(String body,String field){
         var matcher=java.util.regex.Pattern.compile("\\\""+field+"\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").matcher(body);
-        if(!matcher.find())throw new AssertionError("Missing JSON string field "+field+" in "+body);return matcher.group(1);
+        return matcher.find()?matcher.group(1):null;
     }
-    private record JsonObject(String id,String accessToken){String getString(String field){return switch(field){case "id"->id;case "accessToken"->accessToken;default->throw new IllegalArgumentException(field);};}}
+    private record JsonObject(String id,String accessToken){String getString(String field){String value=switch(field){case "id"->id;case "accessToken"->accessToken;default->throw new IllegalArgumentException(field);};if(value==null)throw new AssertionError("Missing JSON string field "+field);return value;}}
     private static String allocationBody(String key,String demand,String batch,int quantity){return "{\"idempotencyKey\":\""+key+"\",\"demandId\":\""+demand+"\",\"supplyBatchId\":\""+batch+"\",\"quantity\":"+quantity+"}";}
 }

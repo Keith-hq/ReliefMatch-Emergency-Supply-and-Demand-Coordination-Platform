@@ -31,9 +31,9 @@ public class JmsNotificationPoller {
     @Resource(lookup="java:jboss/DefaultJMSConnectionFactory") ConnectionFactory factory;
 
     @Schedule(hour="*",minute="*",second="*/2",persistent=false)
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public void poll(){
-        try(JMSContext context=factory.createContext(JMSContext.CLIENT_ACKNOWLEDGE)){
+        try(JMSContext context=factory.createContext(JMSContext.SESSION_TRANSACTED)){
             try(JMSConsumer consumer=context.createConsumer(queue)){
                 context.start();
                 var message=consumer.receiveNoWait(); if(message==null)return;
@@ -41,9 +41,8 @@ public class JmsNotificationPoller {
                 AllocationService.EventPayload event;
                 try(Jsonb jsonb=JsonbBuilder.create()){event=jsonb.fromJson(text.getText(),AllocationService.EventPayload.class);}
                 save(event);
-                message.acknowledge();
             }
-        }catch(Exception e){LOG.log(Level.WARNING,"Notification consumer failed; broker may redeliver",e);}
+        }catch(Exception e){LOG.log(Level.WARNING,"Notification consumer failed; broker may redeliver",e);throw new IllegalStateException("Notification transaction failed",e);}
     }
 
     private void save(AllocationService.EventPayload event){database.transaction(c->{

@@ -25,7 +25,8 @@ public class BasicAuthenticationFilter implements ContainerRequestFilter {
     @Override
     public void filter(ContainerRequestContext request) throws IOException {
         String path=request.getUriInfo().getPath();
-        if(path.equals("auth/login")||path.equals("health/ready")||path.equals("health/live")) return;
+        while(path.startsWith("/"))path=path.substring(1);
+        if(path.endsWith("auth/login")||path.endsWith("health/ready")||path.endsWith("health/live")) return;
         String header=request.getHeaderString("Authorization");
         if(header==null||!header.startsWith("Bearer ")){reject(request);return;}
         try(Connection connection=database.connection();var query=connection.prepareStatement("SELECT u.id,u.username,u.role,u.organization_id FROM auth_session s JOIN app_user u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>now() AND u.enabled")){

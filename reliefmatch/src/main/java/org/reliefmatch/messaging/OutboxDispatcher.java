@@ -35,8 +35,8 @@ public class OutboxDispatcher {
         try{events=claim(owner);}catch(Exception e){LOG.log(Level.WARNING,"Outbox claim failed",e);return;}
         if(events.isEmpty())return;
         for(Event event:events){
-            try(JMSContext context=factory.createContext(JMSContext.SESSION_TRANSACTED)){
-                context.createProducer().setDeliveryMode(jakarta.jms.DeliveryMode.PERSISTENT).send(queue,event.payload());context.commit();markSent(event.id(),owner);
+            try(JMSContext context=factory.createContext(JMSContext.AUTO_ACKNOWLEDGE)){
+                context.createProducer().setDeliveryMode(jakarta.jms.DeliveryMode.PERSISTENT).send(queue,event.payload());markSent(event.id(),owner);
             }catch(Exception e){markFailure(event,owner,e);LOG.log(Level.WARNING,"JMS send failed",e);}
         }
     }
