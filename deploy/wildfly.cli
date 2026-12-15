@@ -1,0 +1,6 @@
+module add --name=org.postgresql --resources=/tmp/postgresql.jar --dependencies=java.sql,java.naming,java.management,java.security.jgss,jakarta.transaction.api
+embed-server --server-config=standalone-full.xml --std-out=echo
+/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql,driver-class-name=org.postgresql.Driver)
+/subsystem=datasources/data-source=ReliefMatchDS:add(jndi-name=java:/jdbc/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch",user-name=relief_app,password="${env.DB_PASSWORD}",validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
+/subsystem=messaging-activemq/server=default/jms-queue=AllocationEvents:add(entries=["java:/jms/queue/AllocationEvents"],durable=true)
+stop-embedded-server
