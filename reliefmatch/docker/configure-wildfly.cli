@@ -1,0 +1,6 @@
+embed-server --server-config=standalone-full.xml
+/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql,driver-class-name=org.postgresql.Driver)
+/subsystem=datasources/data-source=ReliefMatchDS:add(jndi-name=java:jboss/datasources/ReliefMatchDS,driver-name=postgresql,connection-url=jdbc:postgresql://postgres:5432/reliefmatch,user-name=reliefmatch,password=${env.DB_PASSWORD:reliefmatch-local-only},jta=false,min-pool-size=2,max-pool-size=20,enabled=true,validate-on-match=true,background-validation=true,check-valid-connection-sql="SELECT 1")
+/subsystem=datasources/data-source=ReliefMatchJpaDS:add(jndi-name=java:jboss/datasources/ReliefMatchJpaDS,driver-name=postgresql,connection-url=jdbc:postgresql://postgres:5432/reliefmatch,user-name=reliefmatch,password=${env.DB_PASSWORD:reliefmatch-local-only},jta=true,min-pool-size=2,max-pool-size=20,enabled=true,validate-on-match=true,background-validation=true,check-valid-connection-sql="SELECT 1")
+/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents:add(entries=[java:/jms/queue/ReliefMatchEvents])
+stop-embedded-server

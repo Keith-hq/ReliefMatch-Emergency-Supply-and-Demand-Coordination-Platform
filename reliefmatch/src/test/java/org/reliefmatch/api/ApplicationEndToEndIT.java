@@ -1,0 +1,113 @@
+package org.reliefmatch.api;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Tag("integration")
+class ApplicationEndToEndIT {
+    private final HttpClient client=HttpClient.newHttpClient();
+    private final String api=System.getProperty("reliefmatch.baseUrl","http://localhost:8080")+"/reliefmatch/api";
+    private final String password=System.getenv().getOrDefault("DEMO_PASSWORD","DemoOnly-Password-123!");
+
+    @Test void authenticatedBusinessFlowDatabaseConsistencyAndJmsNotifications() throws Exception {
+        HttpResponse<String> ready=send("GET","/health/ready",null,null);
+        assertEquals(200,ready.statusCode(),ready.body());
+        String coordinator=login("coord-demo"); String shelter=login("shelter-demo"); String supplier=login("supplier-demo");
+        assertEquals(401,send("GET","/demands",null,null).statusCode());
+        String suffix=UUID.randomUUID().toString(); String category="IT_WATER_"+suffix.replace("-","").substring(0,10);
+
+        JsonObject demand=postJson("/demands",coordinator,"organizationId","shelter-01","category",category,"unit","BOX","quantity",10,"urgency",3,"region","R1");
+        String demandId=demand.getString("id");
+        JsonObject batch=postJson("/supplies",supplier,"category",category,"unit","BOX","quantity",8,"expiryDate",LocalDate.of(2026,12,14).plusDays(25).toString(),"region","R2");
+        String batchId=batch.getString("id");
+
+        HttpResponse<String> compare=send("POST","/recommendations/compare",coordinator,"{}");
+        assertEquals(200,compare.statusCode(),compare.body());
+        assertTrue(compare.body().contains(demandId)); assertTrue(compare.body().contains(batchId));
+        assertEquals(403,send("POST","/recommendations/compare",supplier,"{}").statusCode());
+
+        String idem=UUID.randomUUID().toString(); String allocate=allocationBody(idem,demandId,batchId,4);
+        HttpResponse<String> created=send("POST","/allocations",coordinator,allocate);
+        assertEquals(201,created.statusCode(),created.body()); String allocationId=json(created.body()).getString("id");
+        HttpResponse<String> replay=send("POST","/allocations",coordinator,allocate);
+        assertEquals(200,replay.statusCode(),replay.body()); assertEquals(allocationId,json(replay.body()).getString("id"));
+        assertEquals(409,send("POST","/allocations",coordinator,allocationBody(idem,demandId,batchId,3)).statusCode());
+
+        assertTrue(send("GET","/demands",supplier,null).body().contains(demandId));
+        assertTrue(send("GET","/supplies",shelter,null).body().contains(batchId));
+        assertEquals(403,send("POST","/supplies",shelter,"{}" ).statusCode());
+        assertEquals(200,send("PATCH","/allocations/"+allocationId+"/status",coordinator,"{\"status\":\"IN_TRANSIT\"}").statusCode());
+        assertEquals(200,send("PATCH","/allocations/"+allocationId+"/status",coordinator,"{\"status\":\"DELIVERED\"}").statusCode());
+        assertEquals(409,send("PATCH","/allocations/"+allocationId+"/status",coordinator,"{\"status\":\"CANCELLED\"}").statusCode());
+
+        String cancelKey=UUID.randomUUID().toString();
+        HttpResponse<String> cancelAllocation=send("POST","/allocations",coordinator,allocationBody(cancelKey,demandId,batchId,1));
+        assertEquals(201,cancelAllocation.statusCode(),cancelAllocation.body());
+        String cancelId=json(cancelAllocation.body()).getString("id");
+        assertEquals(200,send("PATCH","/allocations/"+cancelId+"/status",coordinator,"{\"status\":\"CANCELLED\"}").statusCode());
+        assertEquals(409,send("PATCH","/allocations/"+cancelId+"/status",coordinator,"{\"status\":\"CANCELLED\"}").statusCode());
+        assertTrue(send("GET","/supplies",supplier,null).body().contains("\"remainingQuantity\":4"));
+        assertTrue(send("GET","/demands",shelter,null).body().contains("\"allocated\":4"));
+
+        assertConcurrentLimit(coordinator,category+"_RACE",suffix);
+        awaitNotifications(coordinator,shelter,supplier);
+    }
+
+    private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
+        JsonObject demand=postJson("/demands",coordinator,"organizationId","shelter-01","category",category,"unit","BOX","quantity",1,"urgency",2,"region","R1");
+        JsonObject batch=postJson("/supplies",login("supplier-demo"),"category",category,"unit","BOX","quantity",1,"expiryDate",LocalDate.of(2026,12,14).plusDays(10).toString(),"region","R1");
+        var pool=Executors.newFixedThreadPool(8);
+        try{
+            List<java.util.concurrent.Future<Integer>> futures=new ArrayList<>();
+            for(int i=0;i<8;i++){String key=suffix+"-race-"+i;futures.add(pool.submit(()->send("POST","/allocations",coordinator,allocationBody(key,demand.getString("id"),batch.getString("id"),1)).statusCode()));}
+            long successes=0; for(var future:futures){int status=future.get(30,TimeUnit.SECONDS);if(status==201)successes++;else assertEquals(409,status,"unexpected concurrent allocation response");}
+            assertEquals(1,successes,"finite stock and demand may be allocated only once");
+        }finally{pool.shutdownNow();}
+    }
+
+    private void awaitNotifications(String coordinator,String shelter,String supplier)throws Exception{
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(35);
+        while(System.nanoTime()<until){
+            if(count(send("GET","/notifications",coordinator,null).body())>=3&&count(send("GET","/notifications",shelter,null).body())>=3&&count(send("GET","/notifications",supplier,null).body())>=3)return;
+            Thread.sleep(500);
+        }
+        fail("JMS-confirmed and cancelled allocations did not produce notifications for every target role");
+    }
+    private static int count(String body){return (int) java.util.regex.Pattern.compile("\\\"eventId\\\"").matcher(body).results().count();}
+    private String login(String username)throws Exception{
+        HttpResponse<String> response=send("POST","/auth/login",null,"{\"username\":\""+username+"\",\"password\":\""+password+"\"}");
+        assertEquals(200,response.statusCode(),response.body());return json(response.body()).getString("accessToken");
+    }
+    private JsonObject postJson(String path,String token,Object... pairs)throws Exception{
+        StringBuilder body=new StringBuilder("{");for(int i=0;i<pairs.length;i+=2){if(i>0)body.append(',');body.append('"').append(pairs[i]).append("\":");Object value=pairs[i+1];if(value instanceof Number)body.append(value);else body.append('"').append(value).append('"');}body.append('}');
+        HttpResponse<String> response=send("POST",path,token,body.toString());assertEquals(201,response.statusCode(),response.body());return json(response.body());
+    }
+    private HttpResponse<String> send(String method,String path,String token,String body)throws Exception{
+        HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(api+path)).header("Content-Type","application/json");if(token!=null)builder.header("Authorization","Bearer "+token);
+        if(body==null)builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.method(method,HttpRequest.BodyPublishers.ofString(body));
+        return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
+    }
+    private static JsonObject json(String body){
+        String id=stringField(body,"id");String token=stringField(body,"accessToken");
+        return new JsonObject(id,token);
+    }
+    private static String stringField(String body,String field){
+        var matcher=java.util.regex.Pattern.compile("\\\""+field+"\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").matcher(body);
+        if(!matcher.find())throw new AssertionError("Missing JSON string field "+field+" in "+body);return matcher.group(1);
+    }
+    private record JsonObject(String id,String accessToken){String getString(String field){return switch(field){case "id"->id;case "accessToken"->accessToken;default->throw new IllegalArgumentException(field);};}}
+    private static String allocationBody(String key,String demand,String batch,int quantity){return "{\"idempotencyKey\":\""+key+"\",\"demandId\":\""+demand+"\",\"supplyBatchId\":\""+batch+"\",\"quantity\":"+quantity+"}";}
+}
