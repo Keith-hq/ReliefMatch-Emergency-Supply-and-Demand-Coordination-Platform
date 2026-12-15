@@ -69,3 +69,23 @@
 - **验证与取舍**　单机预览期间出现持续的内存和磁盘等待，已有站点请求超时。停止该预览并保留数据卷后，原站点在服务器内恢复响应。[272 MiB 容器试验](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49475055328)在启动时终止。采用独立应用主机后，[标准配置复测](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49476285407)通过。公网验证覆盖证书、接口文档、四种账号的会话与访问权限。浏览器实测登录、查库存和退出。受限 SSH 入口拒绝了 PR 包，手动切换已验证的预览包后健康检查通过。失败回滚已通过模拟测试。
 - **证据与提交**　[5eced1b5d59327abc8b9dfe641e24058f85b11822c6f3dbbd13da269ba941fd6](docs/ai4se/commits/5eced1b.patch) 包含制品交付流程，[80c5e26fe9d977d1c5746f7ac13584b58711f630f5a44a51f57227873a8efcab](docs/ai4se/commits/80c5e26.patch) 包含发布来源校验和回滚测试。[GitHub Actions](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49477156066) 的 25 个 Java 测试、4 个发布测试、Compose 集成测试和 WAR 校验通过。
 - **团队决定与待办**　用户授权开放演示入口和自动发布。PR 由队友评审，首次 `master` 推送触发的完整发布与团队验收待验证。实验容器重建后需要恢复服务进程。
+
+### 2026-12-15｜项目定位与个人分工说明
+
+- **阶段**：需求分析与规划。
+- **目标与交互**：刘鸿铭提供 GitHub 仓库，要求将本次项目内容放在 `D:\CodexData\Java项目`，并先说明项目用途与本人负责的部分。Codex（GPT-6）克隆仓库并阅读项目指导方案、三人任务分工、README 和平台接口说明，依据现有文档概括项目和职责。
+- **产出与验证**：本地仓库及本条记录；通过阅读现有文件核对分工与已列出的接口，未运行应用或测试。项目当前实现情况仅依据仓库文件判断。
+- **团队决定**：用户要求先了解项目，未确认新的分工或实施方案；现有分工仍待团队确认。
+- **证据与提交**：见 [项目指导方案.md](项目指导方案.md)、[三人任务分工.md](三人任务分工.md)、[README.md](README.md)；本次记录尚未提交。
+- **待办**：由用户确认后续具体工作范围，团队审查接口及页面需求。
+
+### 2026-12-15｜刘鸿铭前端与用户体验终版实现
+
+- **阶段**：实施与测试准备。
+- **目标**：按《三人任务分工.md》中刘鸿铭的职责，交付可交互、响应式的浏览器端终版，包括三种角色页面、表单、错误反馈、推荐解释、权重比较、统计展示和演示数据。
+- **工具或模型**：Codex（GPT-6）。
+- **AI 贡献与产出**：新增 `src/main/webapp/index.html`、`src/main/webapp/app.css` 和 `src/main/webapp/app.js`；更新 `src/main/webapp/WEB-INF/web.xml` 将 `index.html` 设为欢迎页。实现深色应急协调控制台视觉系统、登录与会话入口、角色导航、Overview、Needs & requests、Inventory network、Smart recommendations、Allocations 和 Notifications 页面；实现推荐分项解释、Balanced/Urgency-first 切换、需求登记、库存登记、详情弹窗、分配状态展示、通知标记和移动端侧栏。
+- **团队决定及原因**：为保持前后端可并行开发，页面先调用现有 `/api/auth/login` 与 `/api/auth/logout`。业务接口尚未全部存在时，页面自动切换到本地演示数据并显式显示 Demo mode 提示，避免伪装成已持久化的服务端结果。
+- **审查与验证**：`node --check src/main/webapp/app.js` 通过；`git diff --check` 未发现空白错误；静态核对确认 HTML 引用了 `app.css` 与 `app.js`。当前环境未找到 Maven 命令，WAR 构建尚未执行，浏览器截图复核待应用服务器或可用静态服务器环境提供后完成。
+- **证据与提交**：文件路径见上述产出；本条记录尚未提交。
+- **待办**：与黄奇确认需求、推荐和分配接口的最终字段后移除对应 Demo fallback，并补做 WildFly 部署和真实接口联调。

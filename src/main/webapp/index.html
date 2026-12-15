@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071521">
+  <meta name="description" content="ReliefMatch emergency supply and demand coordination platform">
+  <title>ReliefMatch · coordination console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m4 7 8-4 8 4v10l-8 4-8-4V7Z"/><path d="m4 7 8 4 8-4M12 11v10"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-12A7 7 0 1 0 5 9c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.3"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+
+  <div id="app" class="app-shell">
+    <section id="login-screen" class="login-screen">
+      <div class="login-orbit orbit-one"></div><div class="login-orbit orbit-two"></div>
+      <div class="login-copy">
+        <div class="brand-mark"><span class="brand-dot"></span>ReliefMatch</div>
+        <div class="eyebrow">Emergency coordination console</div>
+        <h1>Move the right help<br><em>before it is too late.</em></h1>
+        <p class="login-lede">A calm, explainable workspace for turning urgent needs into coordinated deliveries.</p>
+        <div class="signal-row"><span class="signal-pulse"></span><span>Live coordination network</span><span class="signal-sep"></span><span>Asia / Shanghai</span></div>
+      </div>
+      <div class="login-card">
+        <div class="card-kicker">SIGN IN TO YOUR CONSOLE</div>
+        <h2>Good to see you.</h2>
+        <p class="muted">Use a demo account to enter the coordination workspace.</p>
+        <form id="login-form" novalidate>
+          <label class="field-label" for="username">Username</label>
+          <input class="text-input" id="username" name="username" autocomplete="username" placeholder="e.g. coordinator" required>
+          <div class="field-error" id="username-error"></div>
+          <label class="field-label" for="password">Password</label>
+          <div class="password-wrap"><input class="text-input" id="password" name="password" type="password" autocomplete="current-password" placeholder="Your demo password" required><button class="icon-button password-toggle" type="button" aria-label="Show password">◉</button></div>
+          <div class="field-error" id="password-error"></div>
+          <button class="primary-button full" id="login-button" type="submit"><span>Enter workspace</span><svg class="icon"><use href="#i-arrow"></use></svg></button>
+        </form>
+        <div class="demo-accounts"><div class="demo-title">Quick demo access</div><div class="demo-grid"><button type="button" data-demo-user="coordinator">Coordinator</button><button type="button" data-demo-user="site">Shelter lead</button><button type="button" data-demo-user="provider">Provider</button></div></div>
+        <p class="login-note"><span class="lock-dot">●</span> Sessions are private and expire after 30 minutes.</p>
+      </div>
+    </section>
+
+    <section id="workspace" class="workspace hidden">
+      <aside class="sidebar">
+        <div class="sidebar-brand"><div class="brand-mark"><span class="brand-dot"></span>ReliefMatch</div><span class="version-chip">v1.0</span></div>
+        <div class="sidebar-rule"></div>
+        <div class="sidebar-section-label">Workspace</div>
+        <nav id="main-nav" class="main-nav" aria-label="Main navigation"></nav>
+        <div class="sidebar-bottom">
+          <div class="network-card"><div class="network-icon"><svg class="icon"><use href="#i-spark"></use></svg></div><div><strong>Network healthy</strong><span>All services operational</span></div><span class="status-dot"></span></div>
+          <button class="user-chip" id="user-menu" type="button"><span class="avatar" id="user-avatar">LH</span><span class="user-meta"><strong id="user-name">Liu Hongming</strong><span id="user-role">Coordinator</span></span><span class="user-menu-dots">•••</span></button>
+        </div>
+      </aside>
+      <main class="main-content">
+        <header class="topbar"><button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation">☰</button><div class="breadcrumb"><span id="breadcrumb-root">Workspace</span><span>/</span><strong id="page-title">Overview</strong></div><div class="top-actions"><button class="top-icon" id="refresh-button" type="button" aria-label="Refresh data"><span>↻</span></button><button class="notification-button" id="notification-button" type="button" aria-label="Notifications"><svg class="icon"><use href="#i-bell"></use></svg><span class="notification-count">3</span></button><div class="top-date">MON, 15 DEC 2026 <span></span> 09:42 CST</div></div></header>
+        <div id="demo-banner" class="demo-banner hidden"><span class="demo-banner-dot"></span><span>Demo mode is on. Actions are previewed locally until the matching service endpoint is available.</span><button id="dismiss-demo" type="button" aria-label="Dismiss demo notice">×</button></div>
+        <div id="page-content" class="page-content"></div>
+      </main>
+    </section>
+    <div id="toast-region" class="toast-region" aria-live="polite"></div>
+    <div id="modal-root"></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
