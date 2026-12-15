@@ -61,3 +61,11 @@
 - **目标与交互**　用户选择“推送独立分支，开一个 PR 供队友评审”。Codex（GPT-6）将平台、物资模块与验证脚本提交至 `platform/supply-batches`，发起 [PR #1](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/1)，并准备[英文演示提纲](docs/platform-demo.md)。
 - **交付与验证**　[运行说明和演示检查清单](README.md)、[CI 配置](.github/workflows/verify.yml)及集成脚本对应提交 [9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f](docs/ai4se/commits/9e062b9.patch)。[GitHub Actions 验证](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49471789269/job/152293692486)通过。日志确认 25 个单元测试通过、容器健康、权限与物资测试通过、JMS 消息收发成功、容器重建后库存一致，退出时已清理测试卷。
 - **团队决定**　已按用户授权提交评审，团队验收与现场排练待完成。
+
+### 2026-12-15｜课程演示服务与自动发布
+
+- **目标与交互**　用户认可合并到 `master` 后自动测试、构建镜像和发布的方案。最初选择独立域名，解析生效后遇到备案拦截，改用公网 IP。用户确认“用 cannlab 跑应用，阿里云只做入口”。Codex（GPT-6）核对主机权限、网络和应用生命周期，按这一分工配置 HTTPS 入口、受限 SSH 转发和应用发布。
+- **设计与实施**　GitHub Actions 构建镜像，完成集成测试和容器重建后提取同一份 WAR。演示机以普通用户运行 Java 21、WildFly 和 PostgreSQL。接收程序核对工作流来源、测试结果、产物摘要与当前 `master` 提交，健康检查通过后切换版本。见 [发布流程](.github/workflows/verify.yml)、[接收程序与测试](deploy/demo) 和 [运行说明](README.md)。
+- **验证与取舍**　单机预览期间出现持续的内存和磁盘等待，已有站点请求超时。停止该预览并保留数据卷后，原站点在服务器内恢复响应。[272 MiB 容器试验](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49475055328)在启动时终止。采用独立应用主机后，[标准配置复测](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49476285407)通过。公网验证覆盖证书、接口文档、四种账号的会话与访问权限。浏览器实测登录、查库存和退出。受限 SSH 入口拒绝了 PR 包，手动切换已验证的预览包后健康检查通过。失败回滚已通过模拟测试。
+- **证据与提交**　[5eced1b5d59327abc8b9dfe641e24058f85b11822c6f3dbbd13da269ba941fd6](docs/ai4se/commits/5eced1b.patch) 包含制品交付流程，[80c5e26fe9d977d1c5746f7ac13584b58711f630f5a44a51f57227873a8efcab](docs/ai4se/commits/80c5e26.patch) 包含发布来源校验和回滚测试。[GitHub Actions](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49477156066) 的 25 个 Java 测试、4 个发布测试、Compose 集成测试和 WAR 校验通过。
+- **团队决定与待办**　用户授权开放演示入口和自动发布。PR 由队友评审，首次 `master` 推送触发的完整发布与团队验收待验证。实验容器重建后需要恢复服务进程。
