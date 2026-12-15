@@ -84,7 +84,7 @@ index 1089772..b2d314a 100644
 +++ b/reliefmatch/src/main/java/org/reliefmatch/messaging/JmsNotificationPoller.java
 @@ -31,9 +31,9 @@ public class JmsNotificationPoller {
      @Resource(lookup="java:jboss/DefaultJMSConnectionFactory") ConnectionFactory factory;
- 
+
      @Schedule(hour="*",minute="*",second="*/2",persistent=false)
 -    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
 +    @TransactionAttribute(TransactionAttributeType.REQUIRED)
@@ -103,7 +103,7 @@ index 1089772..b2d314a 100644
 -        }catch(Exception e){LOG.log(Level.WARNING,"Notification consumer failed; broker may redeliver",e);}
 +        }catch(Exception e){LOG.log(Level.WARNING,"Notification consumer failed; broker may redeliver",e);throw new IllegalStateException("Notification transaction failed",e);}
      }
- 
+
      private void save(AllocationService.EventPayload event){database.transaction(c->{
 diff --git a/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java b/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java
 index ea651d0..8e72fbe 100644
@@ -140,17 +140,17 @@ index ffee567..8165c4c 100644
 +++ b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
 @@ -63,7 +63,7 @@ class ApplicationEndToEndIT {
          assertTrue(send("GET","/demands",shelter,null).body().contains("\"allocated\":4"));
- 
+
          assertConcurrentLimit(coordinator,category+"_RACE",suffix);
 -        awaitNotifications(coordinator,shelter,supplier);
 +        awaitNotifications(coordinator,shelter,supplier,category);
      }
- 
+
      private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
 @@ -78,15 +78,22 @@ class ApplicationEndToEndIT {
          }finally{pool.shutdownNow();}
      }
- 
+
 -    private void awaitNotifications(String coordinator,String shelter,String supplier)throws Exception{
 +    private void awaitNotifications(String coordinator,String shelter,String supplier,String category)throws Exception{
          long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(35);
