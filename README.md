@@ -74,3 +74,13 @@ The script uses a separate Compose project, an ephemeral loopback port and dispo
 4. If the network is unavailable, use the prebuilt images with `docker compose up --no-build --pull never -d --wait`. If login fails, check the pairing of `.env` and the original database volume. Preserve the volume while investigating.
 
 [Platform presentation and Q&A](docs/platform-demo.md) · [Verification evidence](docs/ai4se/evidence/platform-checks.md)
+
+## Classroom deployment
+
+The demo serves Swagger UI at `/docs/` and the API on the same HTTPS origin. Ask the operator for the address and a demo account. Use simulated data. Sign out and refresh the page after testing to clear the request editor.
+
+GitHub Actions builds the image, runs the integration suite, recreates the containers and exports the tested `ROOT.war`. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, the repository variable `RELIEFMATCH_DEPLOY_ENABLED=true` enables the SSH delivery step. The gateway uses the dedicated key and pinned host entry in `RELIEFMATCH_DEPLOY_KEY` and `RELIEFMATCH_KNOWN_HOST`.
+
+The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
+
+The release updates the application on an existing Java 21 / WildFly 38.0.1.Final host. Coordinate database migrations, changes to the runtime, deployment scripts and gateway configuration with the operator. Run `python3 -m unittest discover -s deploy/demo -v` to test the delivery checks and simulated rollback.
