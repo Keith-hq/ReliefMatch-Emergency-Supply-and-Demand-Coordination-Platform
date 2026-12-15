@@ -1,0 +1,59 @@
+commit f647ed9b9614cbf46c7ca325df19e0adbfea2dffb5d89cd3c76c1db6b7d519f4
+subject Enable generated OpenAPI and initialise the durable broker volume for WildFly
+---
+ Dockerfile                                            | 4 +++-
+ deploy/wildfly.cli                                    | 2 ++
+ pom.xml                                               | 6 ++++++
+ src/main/java/org/reliefmatch/api/Api.java            | 8 ++++++++
+ src/main/java/org/reliefmatch/api/HealthResource.java | 2 ++
+ 5 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/Dockerfile b/Dockerfile
+index 7c80fa0..d42e281 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -12 +12,3 @@ COPY deploy/wildfly.cli /tmp/wildfly.cli
+-RUN $JBOSS_HOME/bin/jboss-cli.sh --file=/tmp/wildfly.cli
++RUN $JBOSS_HOME/bin/jboss-cli.sh --file=/tmp/wildfly.cli && \
++    mkdir -p "$JBOSS_HOME/standalone/data/activemq" && \
++    rm -rf "$JBOSS_HOME/standalone/configuration/standalone_xml_history"
+diff --git a/deploy/wildfly.cli b/deploy/wildfly.cli
+index badf163..8d1f508 100644
+--- a/deploy/wildfly.cli
++++ b/deploy/wildfly.cli
+@@ -5,0 +6,2 @@ embed-server --server-config=standalone-full.xml --std-out=echo
++/extension=org.wildfly.extension.microprofile.openapi-smallrye:add()
++/subsystem=microprofile-openapi-smallrye:add()
+diff --git a/pom.xml b/pom.xml
+index 5c73103..dc09eb3 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -21,0 +22,6 @@
++    <dependency>
++      <groupId>org.eclipse.microprofile.openapi</groupId>
++      <artifactId>microprofile-openapi-api</artifactId>
++      <version>4.1</version>
++      <scope>provided</scope>
++    </dependency>
+diff --git a/src/main/java/org/reliefmatch/api/Api.java b/src/main/java/org/reliefmatch/api/Api.java
+index e65d3cf..49404a3 100644
+--- a/src/main/java/org/reliefmatch/api/Api.java
++++ b/src/main/java/org/reliefmatch/api/Api.java
+@@ -4,0 +5,5 @@ import jakarta.ws.rs.core.Application;
++import org.eclipse.microprofile.openapi.annotations.OpenAPIDefinition;
++import org.eclipse.microprofile.openapi.annotations.info.Info;
++import org.eclipse.microprofile.openapi.annotations.security.SecurityScheme;
++import org.eclipse.microprofile.openapi.annotations.enums.SecuritySchemeType;
++import org.eclipse.microprofile.openapi.annotations.enums.SecuritySchemeIn;
+@@ -5,0 +11,3 @@ import jakarta.ws.rs.core.Application;
++@OpenAPIDefinition(info = @Info(title = "ReliefMatch", version = "1.0"))
++@SecurityScheme(securitySchemeName = "session", type = SecuritySchemeType.APIKEY,
++        in = SecuritySchemeIn.COOKIE, apiKeyName = "JSESSIONID")
+diff --git a/src/main/java/org/reliefmatch/api/HealthResource.java b/src/main/java/org/reliefmatch/api/HealthResource.java
+index cdba56e..437d489 100644
+--- a/src/main/java/org/reliefmatch/api/HealthResource.java
++++ b/src/main/java/org/reliefmatch/api/HealthResource.java
+@@ -3,0 +4 @@ import jakarta.annotation.Resource;
++import jakarta.enterprise.context.RequestScoped;
+@@ -13,0 +15 @@ import javax.sql.DataSource;
++@RequestScoped

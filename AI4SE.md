@@ -21,15 +21,27 @@
 
 ## 设计与规划
 
-尚无独立记录。后续按实际发生的工作追加，包括对现有项目方案的审查和验证。
+### 2026-12-15｜平台环境与物资接口设计
+
+- **目标与交互**　用户提供课程仓库并确认自己对应的分工，随后指示“推进这个任务”。Codex（GPT-6）读取作业任务书、项目指导方案、分工表与 AI4SE 规约，提出先打通应用、数据库、消息环境和物资接口。
+- **设计与决定**　依据团队的 Jakarta EE 技术方案选择 WildFly 完整配置，使用内置 Artemis 和独立 PostgreSQL。应用从服务端会话读取组织归属。演示账号、区域与单位编码由 AI 提议，待团队评审。
+- **验证与证据**　核对 F03、F10 和接口约定，记录于 [平台设计](docs/platform.md)。工程骨架见 [94832923a235ddec3a1d167a35a5bda7bcc0a34d79fba621cdc76b6121aeadb5](docs/ai4se/commits/9483292.patch)，消息卷、健康检查和 OpenAPI 配置见 [f647ed9b9614cbf46c7ca325df19e0adbfea2dffb5d89cd3c76c1db6b7d519f4](docs/ai4se/commits/f647ed9.patch)。
 
 ## 实施
 
-尚无记录。
+### 2026-12-15｜物资登记、库存查询与演示会话
+
+- **目标与交互**　延续平台设计阶段的任务。Codex（GPT-6）实现受组织范围约束的批次登记与查询，提供供方、协调者、受助点角色的演示会话，生成 OpenAPI 接口说明。
+- **产出与验证**　[物资模块](src/main/java/org/reliefmatch/supply)、[会话模块](src/main/java/org/reliefmatch/auth)、[数据库定义](deploy/init.sql)与 [README](README.md)。首次启动发现消息卷目录权限与资源注入问题，调整后两个容器均通过健康检查。对空请求、错误 JSON 和数组的实测发现 500 响应，统一解析后复测为 400。
+- **决定与证据**　用户要求使用独立分支并提交一个 PR 供队友评审。模块实现见 [6c8a54d562ab0954c9fc44f989131cb0b1f6e85f8b61f44a8fdd6ec6ad3f17a1](docs/ai4se/commits/6c8a54d.patch)。正式认证接入、接口编码和实现细节待团队评审。
 
 ## 测试与评审
 
-尚无记录。
+### 2026-12-15｜数据库、消息与 HTTP 集成验证
+
+- **目标与交互**　用户要求减少本机负载，并指定可用的外部服务器。Codex（GPT-6）停止本次本地容器，在远端隔离目录中使用独立凭据运行 Java 21、WildFly 与 PostgreSQL。远端采用原生进程，Compose 流水线另行验证。
+- **结果与证据**　25 个单元测试通过。实测角色与组织隔离、库存约束、并发登记、JMS 收发、重启持久化和数据库恢复。见 [验证记录](docs/ai4se/evidence/platform-checks.md)、[集成脚本](scripts/integration.sh) 和 [9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f](docs/ai4se/commits/9e062b9.patch)。
+- **决定与待办**　用户授权发起评审，尚待队友审查代码及测试。分配并发控制、Outbox 重试、通知幂等及完整界面联调由相关模块接入后验证。
 
 ## 交付
 
