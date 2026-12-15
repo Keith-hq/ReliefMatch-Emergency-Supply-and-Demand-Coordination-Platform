@@ -24,3 +24,34 @@ Use `docker compose ps` and `docker compose logs --tail=100 app db` to diagnose 
 - `java:/jdbc/ReliefMatchDS` is the JTA data source for persistence unit `reliefmatch`. The application uses the restricted `relief_app` database role. Hibernate validates the schema on deployment.
 - `java:/jms/queue/AllocationEvents` is the durable allocation queue. Producers and consumers can inject it with `@Resource(lookup = "java:/jms/queue/AllocationEvents")` and use the server's default `JMSContext`.
 - Database and application use Asia/Shanghai for inventory dates. `expiryDate` includes the whole named day.
+
+## Inventory API
+
+Open [the generated OpenAPI definition](http://127.0.0.1:18080/openapi?format=JSON) for request fields, examples, error responses and session details. The [integration notes](docs/platform.md) describe ownership and handoffs.
+
+| Demo account | Password in `.env` | Access |
+| --- | --- | --- |
+| `provider` | `PROVIDER_PASSWORD` | Register and list North Depot batches |
+| `partner` | `PARTNER_PASSWORD` | Register and list South Depot batches |
+| `coordinator` | `COORDINATOR_PASSWORD` | Read all batches |
+| `site` | `SITE_PASSWORD` | Sign in as a shelter representative |
+
+Use the browser console on the local application origin or a same-origin frontend. The login response sets an HttpOnly session cookie. Sessions expire after 30 minutes of inactivity. The following example reads the demo password from a prompt.
+
+```js
+async function post(path, body) {
+  const response = await fetch('/api/' + path, {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  })
+  if (response.status === 204) return
+  const data = await response.json()
+  if (!response.ok) throw new Error(`${data.message} (${data.requestId})`)
+  return data
+}
+await post('auth/login', {username: 'provider', password: prompt('Provider password')})
+await post('supplies', {category: 'WATER', unit: 'BOX', quantity: 12, region: 'NORTH', expiryDate: '2030-06-01'})
+console.table(await (await fetch('/api/supplies?availableOnly=true')).json())
+await post('auth/logout', {})
+```
+
+`GET /api/supplies` includes depleted and expired batches. `availableOnly=true` narrows it to current stock. Use `offset` and `limit` for pages of up to 100 rows. Each successful registration creates a new batch. On a lost response, check the inventory before resubmitting.
