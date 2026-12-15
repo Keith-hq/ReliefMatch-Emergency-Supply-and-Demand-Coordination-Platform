@@ -1,0 +1,22 @@
+# Apply with -f compose.yaml -f deploy/demo/limits.yaml after building the image.
+services:
+  db:
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.4
+    pids_limit: 80
+    command: ["postgres", "-c", "shared_buffers=12MB", "-c", "max_connections=30", "-c", "work_mem=1MB", "-c", "maintenance_work_mem=16MB"]
+  app:
+    mem_limit: 272m
+    memswap_limit: 272m
+    cpus: 0.7
+    pids_limit: 180
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    environment:
+      MALLOC_ARENA_MAX: '2'
+      JAVA_OPTS: >-
+        -Xms32m -Xmx88m -Xss384k -XX:+UseSerialGC -XX:ActiveProcessorCount=1
+        -XX:TieredStopAtLevel=1 -XX:MaxMetaspaceSize=120m -XX:ReservedCodeCacheSize=20m
+        -XX:MaxDirectMemorySize=20m -XX:+ExitOnOutOfMemoryError
+        -Djava.net.preferIPv4Stack=true -Djava.awt.headless=true -Djboss.modules.system.pkgs=org.jboss.byteman
