@@ -23,3 +23,8 @@ docker compose exec -T db psql -XqAt -U postgres -d reliefmatch < scripts/check-
 docker compose exec -T app bash -s < scripts/jms-smoke.sh
 docker compose up -d --force-recreate --wait --wait-timeout 180
 run_http_checks --after-restart
+
+# Export the exact application that survived the restart check.
+if [[ ${EXPORT_WAR:-} == true ]]; then
+    docker compose cp app:/opt/jboss/wildfly/standalone/deployments/ROOT.war target/ROOT.war
+fi
