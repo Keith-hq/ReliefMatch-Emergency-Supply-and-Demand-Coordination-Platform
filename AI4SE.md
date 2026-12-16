@@ -184,9 +184,9 @@
 - **关键交互**：黄奇先要求“同步仓库main分支，再跑一次Java 客户端与 Docker Desktop 管道的探测交互”。AI 获取远端后发现没有 `main`，默认分支为 `master`。当时远端 `master` 为 `6cd07db`，本地分支领先 9 个提交、落后 12 个提交。首次合并操作被自动审批器拒绝，原因是工作区有未提交的依赖试验且远端包含大量源码变更。黄奇随后明确授权“合并master后推送到远程仓库”。已建立 `codex/pre-sync-master-20261216` 作为操作前本地备份，并按授权继续同步。合并前审查确认仅 `AI4SE.md` 有文本冲突，保留了两侧记录并合并内容。
 - **AI 贡献与产出**：对照 Testcontainers 1.20.6 和 1.21.4 的 Java 探测请求，确认原版本的 docker-java 3.4.1 请求 Engine API v1.32，而本机 Engine 最低支持 v1.40；HTTP 400 由 API 版本低于服务端下限导致。Testcontainers 1.21.4 使用 docker-java 3.4.2 并请求 v1.44，探测成功。将 `reliefmatch/pom.xml` 的 Testcontainers 版本更新到 1.21.4，并修正 `PostgresSchemaIT` 在 JDBC autocommit 开启时调用 rollback 的测试缺陷。更新 [第二阶段设计与交接](docs/第二阶段设计与交接.md)，新增 [兼容性验证记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。
 - **团队决定及原因**：本次没有新的业务规则决定。版本更新和测试代码修正来自实测结果，尚无团队其他成员的复审记录。黄奇已明确授权将本地 `master` 与远端默认分支合并并推送。
-- **审查与验证**：本地 Docker Engine 为 29.9.3，报告 API 1.56、最低 1.40。Docker Desktop 当时未运行，启动后受限进程无法访问命名管道，故 Docker CLI 与 Maven 容器测试在提升权限下执行。在相同 Docker Desktop endpoint 下，Testcontainers 1.20.6 请求 `/v1.32/info` 并收到 HTTP 400；1.21.4 请求 `/v1.44/_ping` 和 `/v1.44/info` 并收到 HTTP 200，且成功启动 PostgreSQL。运行 `mvn -B -Pintegration-tests -Dit.test=PostgresSchemaIT,ArtemisJmsIT verify` 成功，7 项单元测试、1 项 Artemis 测试和 2 项 PostgreSQL 测试全部通过，零跳过。使用验证脚本的 `docker_engine` 别名复跑 PostgreSQL 测试也通过。合并后 `mvn -B clean verify` 成功。Linux Python 3.13 容器中 4 项交付测试全部通过。Docker Compose 集成脚本先因 Windows 主机缺少 `python3` 命令未进入 HTTP 检查，添加临时兼容函数后发现 shell 内脚本 CRLF 导致 JMS `set -o pipefail` 解析失败；仓库增加 `*.sh text eol=lf` 后完整重跑通过，覆盖 5 组 HTTP 检查、JMS 收发、容器重建与重启后库存持久化。远端 `origin/master` 已合并并提交至本地 `master`，推送待完成。
-- **证据与提交**：Testcontainers 修复提交为 `77aaef3`，脱敏变更见 [77aaef3.patch](docs/ai4se/commits/77aaef3.patch)。合并提交为 `d30488be7d7e696cda61cee5300a8b9d565a5918390af22ec8e18a8dc29e556b`，相对合并前本地分支的变更见 [d30488b.patch](docs/ai4se/commits/d30488b.patch)。诊断摘要见 [2026-12-16 Testcontainers 兼容性记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。集成验证完整日志见 [首次重跑](docs/ai4se/evidence/2026-12-16-integration-rerun.log)、[Windows 命令适配重跑](docs/ai4se/evidence/2026-12-16-integration-windows-rerun.log) 和 [LF 修正后通过的重跑](docs/ai4se/evidence/2026-12-16-integration-lf-rerun.log)。验证摘要见 [合并验证记录](docs/ai4se/evidence/2026-12-16-merge-verification.md)。推送结果待登记。
-- **待办**：提交本节证据与最终交接状态，按黄奇授权推送至 `origin/master`，然后核实远端引用并登记结果。
+- **审查与验证**：本地 Docker Engine 为 29.9.3，报告 API 1.56、最低 1.40。Docker Desktop 当时未运行，启动后受限进程无法访问命名管道，故 Docker CLI 与 Maven 容器测试在提升权限下执行。在相同 Docker Desktop endpoint 下，Testcontainers 1.20.6 请求 `/v1.32/info` 并收到 HTTP 400；1.21.4 请求 `/v1.44/_ping` 和 `/v1.44/info` 并收到 HTTP 200，且成功启动 PostgreSQL。运行 `mvn -B -Pintegration-tests -Dit.test=PostgresSchemaIT,ArtemisJmsIT verify` 成功，7 项单元测试、1 项 Artemis 测试和 2 项 PostgreSQL 测试全部通过，零跳过。使用验证脚本的 `docker_engine` 别名复跑 PostgreSQL 测试也通过。合并后 `mvn -B clean verify` 成功。Linux Python 3.13 容器中 4 项交付测试全部通过。Docker Compose 集成脚本先因 Windows 主机缺少 `python3` 命令未进入 HTTP 检查，添加临时兼容函数后发现 shell 内脚本 CRLF 导致 JMS `set -o pipefail` 解析失败；仓库增加 `*.sh text eol=lf` 后完整重跑通过，覆盖 5 组 HTTP 检查、JMS 收发、容器重建与重启后库存持久化。合并和证据提交已推送，远端 `master` 已核实为 `3eef61d`。该提交的 GitHub Actions 部署规则测试通过，但 Compose 验证步骤失败。新检出环境没有 `target/`，导致 WAR 导出目标父目录不存在；临时 `docker cp` 复现退出码 1。脚本已增加 `mkdir -p target`，在无 `target/` 的干净源码归档中以 `EXPORT_WAR=true` 完整重跑并成功导出 WAR；修复提交和新 Actions 结果待补。
+- **证据与提交**：Testcontainers 修复提交为 `77aaef3`，脱敏变更见 [77aaef3.patch](docs/ai4se/commits/77aaef3.patch)。合并提交为 `d30488be7d7e696cda61cee5300a8b9d565a5918390af22ec8e18a8dc29e556b`，相对合并前本地分支的变更见 [d30488b.patch](docs/ai4se/commits/d30488b.patch)。诊断摘要见 [2026-12-16 Testcontainers 兼容性记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。集成验证日志见 [首次重跑](docs/ai4se/evidence/2026-12-16-integration-rerun.log)、[Windows 命令适配重跑](docs/ai4se/evidence/2026-12-16-integration-windows-rerun.log)、[LF 修正后通过的重跑](docs/ai4se/evidence/2026-12-16-integration-lf-rerun.log) 和 [干净目录 WAR 导出重跑](docs/ai4se/evidence/2026-12-16-integration-export-clean-rerun.log)。验证摘要见 [合并验证记录](docs/ai4se/evidence/2026-12-16-merge-verification.md)。初次推送触发的 [GitHub Actions 运行](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49742515679)失败，修复后的运行结果待核实。
+- **待办**：提交 WAR 导出修复和对应 AI4SE 证据，推送已修复版本，并检查新 Actions 运行结果。随后由团队继续审查实现并完成正式接口契约和 OpenAPI 文档。
 ## 交付
 
 ### 2026-12-14｜关联项目 GitHub 仓库
@@ -199,6 +199,18 @@
 - **审查与验证**：通过 `git status` 确认操作前当前目录尚未初始化 Git，通过远程引用和仓库信息检查确认远端原为空且公开。首次 SHA-256 提交已通过 SSH 推送，Git 显示本地 `master` 跟踪 `origin/master`。
 - **证据与提交**：首次提交 `b8e137c0894f5a3053853859a5a362f834710c44960d3c7e0f6d581c2723dc8f`；提交变更见 [b8e137c.patch](docs/ai4se/commits/b8e137c.patch)。
 - **待办**：后续阶段继续补充对应的提交及验证证据。
+
+### 2026-12-16｜合并远端 master 并推送
+
+- **目标**：按黄奇授权将本地 `master` 合并到远端 `origin/master` 并推送。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Docker Desktop、GitHub Actions 和 Maven。
+- **关键交互**：仓库默认分支为 `master`，远端初始提交为 `6cd07db`。用户明确授权“合并master后推送到远程仓库”。在 `AI4SE.md` 合并两侧记录后创建合并提交，并将合并及验证证据推送。
+- **AI 贡献与产出**：将远端平台、物资服务、部署和 CI 源码与本地 Testcontainers 修复合并。修复 Windows 检出后 shell 脚本 CRLF 导致 JMS 探测失败的问题。首次远端验证发现干净 runner 没有 `target/`，WAR 导出会因目标目录不存在失败；`scripts/integration.sh` 现于导出前创建该目录。
+- **团队决定及原因**：合并与推送依照黄奇明确授权执行；没有新增业务规则决定。
+- **审查与验证**：合并前根项目 Maven 构建、4 项 Linux Python 测试及 Docker Compose HTTP/JMS/持久化集成通过。首次推送触发的 Actions 运行中部署规则测试通过、Compose 步骤失败；通过公开工作流元数据及本地 `docker cp` 复现定位为缺少导出父目录。修改后在没有 `target/` 的干净源码归档中以 `EXPORT_WAR=true` 全流程通过并导出 WAR。修复后的远端 Actions 结果待检查。
+- **证据与提交**：合并提交 `d30488be7d7e696cda61cee5300a8b9d565a5918390af22ec8e18a8dc29e556b`，变更快照为 [d30488b.patch](docs/ai4se/commits/d30488b.patch)。AI4SE 证据提交 `3eef61d` 已推送，远端 `master` 核验为 `3eef61d7538316cc09cc4d2000c1f1fd6987baedccd8e9dfac3fee0fc9c29e75`。失败的 [GitHub Actions 运行](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49742515679) 和 WAR 导出复测见 [合并验证记录](docs/ai4se/evidence/2026-12-16-merge-verification.md) 及相关日志。修复提交和新 Actions 运行待补。
+- **待办**：提交 WAR 导出修复及变更快照，推送后确认 Actions 结果；保留后续团队评审与接口契约工作。
+
 ### 2026-12-15｜平台联调交付与演示准备
 
 - **目标与交互**　用户选择“推送独立分支，开一个 PR 供队友评审”。Codex（GPT-6）将平台、物资模块与验证脚本提交至 `platform/supply-batches`，发起 [PR #1](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/1)，并准备[英文演示提纲](docs/platform-demo.md)。
