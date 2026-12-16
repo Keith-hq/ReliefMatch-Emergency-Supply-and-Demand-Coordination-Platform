@@ -157,6 +157,17 @@
 - **证据与提交**：诊断摘要见 [Testcontainers 诊断记录](docs/ai4se/evidence/2026-12-15-testcontainers-diagnosis.md)，先前构建和应用端到端验证见 [验证记录](docs/ai4se/evidence/2026-12-15-verification.md)。相关应用代码提交为 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`；本次诊断未产生应用代码提交。
 - **待办**：核对 Docker Desktop 与 Testcontainers/docker-java 的命名管道兼容性，找到能为 Java Docker 客户端返回有效 Engine API 响应的端点后重跑 3 个用例。
 
+### 2026-12-16｜验证并修复 Testcontainers Engine API 兼容性
+
+- **目标**：同步仓库主分支并重跑 Java 客户端对 Docker Desktop 命名管道的探测，确认 3 项独立容器测试的跳过原因。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、Docker Desktop 4.99.0、Docker Engine 29.9.3、Testcontainers 和 docker-java。
+- **关键交互**：黄奇要求“同步仓库main分支，再跑一次Java 客户端与 Docker Desktop 管道的探测交互”。AI 获取远端分支后发现仓库没有 `main`，默认分支为 `master`。远端 `master` 为 `6cd07db`，本地 `master` 有 9 个本地提交且落后远端 12 个提交。合并操作被自动审批器拒绝，理由是工作区存在未提交的依赖试验且远端有大量源码变更，直接合并可能造成覆盖或冲突。已建立 `codex/pre-sync-master-20261216` 作为本地分支备份；没有完成合并或推送。
+- **AI 贡献与产出**：对照 Testcontainers 1.20.6 和 1.21.4 的 Java 探测请求，确认原版本的 docker-java 3.4.1 请求 Engine API v1.32，而本机 Engine 最低支持 v1.40；HTTP 400 由 API 版本低于服务端下限导致。Testcontainers 1.21.4 使用 docker-java 3.4.2 并请求 v1.44，探测成功。将 `reliefmatch/pom.xml` 的 Testcontainers 版本更新到 1.21.4，并修正 `PostgresSchemaIT` 在 JDBC autocommit 开启时调用 rollback 的测试缺陷。更新 [第二阶段设计与交接](docs/第二阶段设计与交接.md)，新增 [兼容性验证记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。
+- **团队决定及原因**：本次没有新的业务规则决定。版本更新和测试代码修正来自实测结果，尚无团队其他成员的复审记录。代码与文档变更尚未提交。
+- **审查与验证**：本地 Docker Engine 为 29.9.3，报告 API 1.56、最低 1.40。Docker Desktop 当时未运行，启动后受限进程无法访问命名管道，故 Docker CLI 与 Maven 容器测试在提升权限下执行。在相同 Docker Desktop endpoint 下，Testcontainers 1.20.6 请求 `/v1.32/info` 并收到 HTTP 400；1.21.4 请求 `/v1.44/_ping` 和 `/v1.44/info` 并收到 HTTP 200，且成功启动 PostgreSQL。运行 `mvn -B -Pintegration-tests -Dit.test=PostgresSchemaIT,ArtemisJmsIT verify` 成功，7 项单元测试、1 项 Artemis 测试和 2 项 PostgreSQL 测试全部通过，零跳过。使用验证脚本的 `docker_engine` 别名复跑 PostgreSQL 测试也通过。当天没有重跑 `ApplicationEndToEndIT`。
+- **证据与提交**：诊断摘要见 [2026-12-16 Testcontainers 兼容性记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。详细 Maven 输出位于被 Git 忽略的 `reliefmatch/target/`。本次代码和文档变更尚无提交 ID。
+- **待办**：在用户明确同意自动审批器拒绝的合并操作后，将本地分支与远端默认 `master` 同步；完成合并后核对两套变更并提交当前实现与 AI4SE 证据。
+
 ## 交付
 
 ### 2026-12-14｜关联项目 GitHub 仓库

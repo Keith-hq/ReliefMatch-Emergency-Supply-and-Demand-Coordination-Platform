@@ -25,7 +25,6 @@ class PostgresSchemaIT {
             }
             try(var rows=connection.createStatement().executeQuery("SELECT count(*) FROM organization")){assertTrue(rows.next());assertEquals(2,rows.getInt(1));}
             assertThrows(java.sql.SQLException.class,()->connection.createStatement().executeUpdate("INSERT INTO demand(id,organization_id,category,unit,total_quantity,allocated_quantity,urgency,region,created_at) VALUES('bad','shelter-01','WATER','BOX',1,0,4,'R1',now())"));
-            connection.rollback();
         }
     }
 
