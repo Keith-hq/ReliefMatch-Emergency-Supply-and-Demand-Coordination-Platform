@@ -1,0 +1,60 @@
+diff --git a/AI4SE.md b/AI4SE.md
+index 1fd60f1..b94f45e 100644
+--- a/AI4SE.md
++++ b/AI4SE.md
+@@ -159,0 +160,11 @@
++### 2026-12-16｜验证并修复 Testcontainers Engine API 兼容性
++
++- **目标**：同步仓库主分支并重跑 Java 客户端对 Docker Desktop 命名管道的探测，确认 3 项独立容器测试的跳过原因。
++- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、Docker Desktop 4.99.0、Docker Engine 29.9.3、Testcontainers 和 docker-java。
++- **关键交互**：黄奇要求“同步仓库main分支，再跑一次Java 客户端与 Docker Desktop 管道的探测交互”。AI 获取远端分支后发现仓库没有 `main`，默认分支为 `master`。远端 `master` 为 `6cd07db`，本地 `master` 有 9 个本地提交且落后远端 12 个提交。合并操作被自动审批器拒绝，理由是工作区存在未提交的依赖试验且远端有大量源码变更，直接合并可能造成覆盖或冲突。已建立 `codex/pre-sync-master-20261216` 作为本地分支备份；没有完成合并或推送。
++- **AI 贡献与产出**：对照 Testcontainers 1.20.6 和 1.21.4 的 Java 探测请求，确认原版本的 docker-java 3.4.1 请求 Engine API v1.32，而本机 Engine 最低支持 v1.40；HTTP 400 由 API 版本低于服务端下限导致。Testcontainers 1.21.4 使用 docker-java 3.4.2 并请求 v1.44，探测成功。将 `reliefmatch/pom.xml` 的 Testcontainers 版本更新到 1.21.4，并修正 `PostgresSchemaIT` 在 JDBC autocommit 开启时调用 rollback 的测试缺陷。更新 [第二阶段设计与交接](docs/第二阶段设计与交接.md)，新增 [兼容性验证记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。
++- **团队决定及原因**：本次没有新的业务规则决定。版本更新和测试代码修正来自实测结果，尚无团队其他成员的复审记录。代码与文档变更尚未提交。
++- **审查与验证**：本地 Docker Engine 为 29.9.3，报告 API 1.56、最低 1.40。Docker Desktop 当时未运行，启动后受限进程无法访问命名管道，故 Docker CLI 与 Maven 容器测试在提升权限下执行。在相同 Docker Desktop endpoint 下，Testcontainers 1.20.6 请求 `/v1.32/info` 并收到 HTTP 400；1.21.4 请求 `/v1.44/_ping` 和 `/v1.44/info` 并收到 HTTP 200，且成功启动 PostgreSQL。运行 `mvn -B -Pintegration-tests -Dit.test=PostgresSchemaIT,ArtemisJmsIT verify` 成功，7 项单元测试、1 项 Artemis 测试和 2 项 PostgreSQL 测试全部通过，零跳过。使用验证脚本的 `docker_engine` 别名复跑 PostgreSQL 测试也通过。当天没有重跑 `ApplicationEndToEndIT`。
++- **证据与提交**：诊断摘要见 [2026-12-16 Testcontainers 兼容性记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。详细 Maven 输出位于被 Git 忽略的 `reliefmatch/target/`。本次代码和文档变更尚无提交 ID。
++- **待办**：在用户明确同意自动审批器拒绝的合并操作后，将本地分支与远端默认 `master` 同步；完成合并后核对两套变更并提交当前实现与 AI4SE 证据。
++
+diff --git a/docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md b/docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md
+new file mode 100644
+index 0000000..6074e79
+--- /dev/null
++++ b/docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md
+@@ -0,0 +1,10 @@
++# 2026-12-16 Testcontainers and Docker Engine API compatibility check
++
++- **Question**: Determine whether the skipped standalone container tests came from a Docker Desktop named-pipe or Engine API compatibility issue, then rerun them.
++- **Repository state**: The remote has no `main` branch. `origin/HEAD` points to `origin/master` at `6cd07db`. Fetch succeeded. Local `master` has 9 local commits and is 12 commits behind the remote. A local merge was rejected by automatic approval review because the working tree contains an uncommitted dependency experiment and the remote includes broad source changes. No merge or push was completed. A backup ref, `codex/pre-sync-master-20261216`, preserves the pre-sync local branch tip.
++- **Environment**: Java 21, Docker Desktop 4.99.0, Docker Engine 29.9.3. The Engine reports API version 1.56 and minimum API version 1.40. The active endpoint is `npipe:////./pipe/dockerDesktopLinuxEngine`. Docker Desktop was stopped at the start of this check. After it was started, the restricted shell could not access the pipe, so Docker CLI and Maven container checks ran through an elevated process.
++- **Version comparison**: With Docker Desktop running and the same endpoint, Testcontainers 1.20.6 with docker-java 3.4.1 requested `/v1.32/info`. Both provider strategies received HTTP 400 with an empty `Info` response. API v1.32 is below the Engine's minimum v1.40. Testcontainers 1.21.4 with docker-java 3.4.2 requested `/v1.44/_ping` and `/v1.44/info`; both returned HTTP 200, and Testcontainers recognized the Docker environment and started PostgreSQL. This confirms an Engine API version incompatibility in the previous client dependency set.
++- **Code changes**: `reliefmatch/pom.xml` now uses Testcontainers 1.21.4. `PostgresSchemaIT` no longer calls `rollback()` after a constraint failure while JDBC autocommit is enabled. Diagnostic-only annotation and logging dependency changes were removed.
++- **Verification**: `mvn -B -Pintegration-tests -Dit.test=PostgresSchemaIT,ArtemisJmsIT verify` completed with `BUILD SUCCESS`. All 7 unit tests passed. `ArtemisJmsIT` passed 1 test and `PostgresSchemaIT` passed 2 tests, with zero failures, errors, or skips. A second run of `PostgresSchemaIT` using the `docker_engine` alias from `verify.ps1` also passed both tests. The full application end-to-end test was not rerun on this date.
++- **Evidence files**: Detailed local Maven output remains under the ignored `reliefmatch/target/` directory. This summary omits local filesystem details and test credentials.
++- **Outstanding work**: Synchronize local `master` with the fetched remote default branch after the rejected merge action is explicitly approved. No code or evidence changes from this check have been committed yet.
+diff --git "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md" "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
+index d2bf5e8..f444e23 100644
+--- "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
++++ "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
+@@ -3 +3 @@
+-> 状态：三位成员已审核通过设计草案。首版应用实现提交为 `3355d8ef50f5c2e5af3fb083ecc90d7a5cde2b75fa5e7a76818f2183263a4dea`，后续运行问题修复提交为 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`。2026-12-15 的构建、7 项单元测试和应用端到端测试通过；3 项独立 Testcontainers 测试因测试框架未识别 Docker 而跳过。验证摘要见 [2026-12-15 验证记录](ai4se/evidence/2026-12-15-verification.md)。以 [项目指导方案 v1.3](../项目指导方案.md) 和 [三人任务分工](../三人任务分工.md) 为依据。
++> 状态：三位成员已审核通过设计草案。首版应用实现提交为 `3355d8ef50f5c2e5af3fb083ecc90d7a5cde2b75fa5e7a76818f2183263a4dea`，后续运行问题修复提交为 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`。2026-12-15 的构建、7 项单元测试和应用端到端测试通过；当日 3 项独立 Testcontainers 测试因 Docker 探测失败而跳过。2026-12-16 将 Testcontainers 升级到 1.21.4 后，Artemis 1 项和 PostgreSQL 2 项独立集成测试均通过。诊断与验证见 [Testcontainers 兼容性记录](ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。以 [项目指导方案 v1.3](../项目指导方案.md) 和 [三人任务分工](../三人任务分工.md) 为依据。
+@@ -39 +39,3 @@ AI 对业务服务、访问范围、认证、分配幂等与状态转换、推
+-应用已在 WildFly/PostgreSQL Compose 环境启动并通过 readiness 检查，端到端测试验证了实际数据库访问和通知流程。第二阶段仍需形成可供前后端使用的正式接口契约与 OpenAPI 文档，并解决独立 Testcontainers 用例在本机未识别 Docker 的问题。
++2026-12-16 的对照诊断发现，Testcontainers 1.20.6 使用的 docker-java 3.4.1 向 Engine 请求 API v1.32，本机 Docker Engine 29.9.3 最低支持 v1.40，因此 `/info` 返回 HTTP 400。Testcontainers 1.21.4 使用 docker-java 3.4.2 并请求 API v1.44，Docker 返回 HTTP 200，Java 客户端成功启动 PostgreSQL 容器。升级后 `ArtemisJmsIT` 的 1 项和 `PostgresSchemaIT` 的 2 项测试均通过。PostgreSQL 测试还移除了 autocommit 状态下无效的 rollback 调用。测试运行摘要见 [Testcontainers 兼容性记录](ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。
++
++应用已在 WildFly/PostgreSQL Compose 环境启动并通过 readiness 检查，端到端测试验证了实际数据库访问和通知流程。第二阶段仍需形成可供前后端使用的正式接口契约与 OpenAPI 文档。当前仓库远端没有 `main` 分支，默认分支为 `master`；本地分支同步尚未完成，见 AI4SE 记录。
+diff --git a/reliefmatch/pom.xml b/reliefmatch/pom.xml
+index f18186c..836bb06 100644
+--- a/reliefmatch/pom.xml
++++ b/reliefmatch/pom.xml
+@@ -29 +29 @@
+-      <groupId>org.testcontainers</groupId><artifactId>junit-jupiter</artifactId><version>1.20.6</version><scope>test</scope>
++      <groupId>org.testcontainers</groupId><artifactId>junit-jupiter</artifactId><version>1.21.4</version><scope>test</scope>
+@@ -32 +32 @@
+-      <groupId>org.testcontainers</groupId><artifactId>postgresql</artifactId><version>1.20.6</version><scope>test</scope>
++      <groupId>org.testcontainers</groupId><artifactId>postgresql</artifactId><version>1.21.4</version><scope>test</scope>
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java b/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java
+index ad3e74e..5d4af22 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java
+@@ -28 +27,0 @@ class PostgresSchemaIT {
+-            connection.rollback();
