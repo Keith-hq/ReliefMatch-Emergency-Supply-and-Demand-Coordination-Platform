@@ -25,4 +25,4 @@
 - `origin/master` 已合并到本地 `master`。唯一冲突为 `AI4SE.md`，两侧记录均予保留。
 - `git diff --cached --check` 和 `git diff --check` 均无空白错误。
 - `.env` 含本地测试凭据，已由合并进来的根 `.gitignore` 忽略，未列入提交。
-- 本记录生成时合并提交和推送尚未完成。其最终提交号及快照路径应在交付记录中补充。
+- 合并提交为 `d30488be7d7e696cda61cee5300a8b9d565a5918390af22ec8e18a8dc29e556b`，相对合并前本地分支的变更快照为 `../commits/d30488b.patch`。本记录更新时，推送仍待完成。
