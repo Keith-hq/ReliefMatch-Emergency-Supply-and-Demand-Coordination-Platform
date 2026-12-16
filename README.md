@@ -58,6 +58,13 @@ await post('auth/logout', {})
 
 ## Verification
 
+To add interface copy, add both English and Simplified Chinese to the same entry in
+[`i18n.js`](src/main/webapp/i18n.js). Reference the key with `data-i18n` in static HTML,
+`t(key, params)` for plain text or `h(key, params)` in an HTML template. Put a whole
+sentence in the catalog and use matching placeholders in both languages. Use `Intl`
+for dates and numbers. Account names and identifiers are displayed as entered.
+Run `node --test scripts/check-i18n.mjs` to check both translations and their parameters.
+
 Run `mvn clean verify` with Java 21 and Maven 3.9.9 for JUnit tests and the WAR. The container build runs `mvn verify` as well. For the complete test suite, install Python 3.9+ with time zone data and run
 
 ```sh

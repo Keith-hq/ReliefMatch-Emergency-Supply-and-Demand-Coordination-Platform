@@ -2,7 +2,66 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const today = '2026-12-15';
-  const state = { user: null, page: 'overview', demo: false, supplies: [], demands: [], notices: [], allocations: [], compareMode: 'balanced', loading: false };
+  const languageKey = 'reliefmatch-language';
+  function readLanguage() {
+    try { return localStorage.getItem(languageKey) === 'zh' ? 'zh' : 'en'; }
+    catch { return 'en'; }
+  }
+  const state = { user: null, page: 'overview', demo: false, language: readLanguage(), supplies: [], demands: [], notices: [], allocations: [], compareMode: 'balanced', loading: false };
+
+  const t = (key, params) => ReliefMatchI18n.translate(state.language, key, params);
+  const h = (key, params) => escapeHtml(t(key, params));
+  const locale = () => state.language === 'zh' ? 'zh-CN' : 'en-GB';
+  const categoryKeys = { WATER:'water', FOOD:'food', BLANKET:'blanket' };
+  const regionKeys = { NORTH:'north', SOUTH:'south', EAST:'east', WEST:'west', CENTRAL:'central' };
+  const unitKeys = { BOX:['boxUnit','oneBox','boxQuantity'], PACK:['packUnit','onePack','packQuantity'], PIECE:['pieceUnit','onePiece','pieceQuantity'] };
+  const orgKeys = new Map([
+    ['North Depot','northDepot'], ['South Depot','southDepot'], ['Network depot','networkDepot'],
+    ['East Shelter','eastShelter'], ['Harbour Relief Point','harbourPoint'], ['West Community Hub','westHub']
+  ]);
+  const label = (table, code) => t(Object.hasOwn(table, code) ? table[code] : 'unknown');
+  const organizationName = value => orgKeys.has(value) ? t(orgKeys.get(value)) : (value || t('networkDepot'));
+  const number = value => Number(value).toLocaleString(locale());
+  const percent = value => new Intl.NumberFormat(locale(), {style:'percent'}).format(value / 100);
+  const quantity = (count, unit) => t((Object.hasOwn(unitKeys, unit) && unitKeys[unit][count === 1 ? 1 : 2]) || 'genericUnit', {count:number(count)});
+  const unitName = unit => t((Object.hasOwn(unitKeys, unit) && unitKeys[unit][0]) || 'unknown');
+  const categoryName = category => label(categoryKeys, category);
+  const regionName = region => label(regionKeys, region);
+  const urgencyKey = level => level === 3 ? 'urgent' : level === 2 ? 'high' : 'standard';
+  const unreadCount = () => state.notices.filter(notice => notice.unread).length;
+  const userName = () => state.user.username === 'coordinator' ? t('coordinatorName') : state.user.username;
+
+  function setLanguage(language) {
+    if (!['en', 'zh'].includes(language) || language === state.language) return;
+    state.language = language;
+    try { localStorage.setItem(languageKey, language); } catch { /* The current page can still switch. */ }
+    renderLanguage();
+    if (state.user) {
+      renderChrome();
+      renderNav();
+      renderPage();
+      $(`[data-language="${language}"]`, $('#page-content'))?.focus({ preventScroll: true });
+    }
+    $('#toast-region').replaceChildren();
+  }
+
+  function renderLanguage() {
+    document.documentElement.lang = state.language === 'zh' ? 'zh-CN' : 'en';
+    $$('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+    ['placeholder', 'aria-label', 'content'].forEach(attribute => {
+      const keyAttribute = 'data-i18n-' + attribute;
+      $$('[' + keyAttribute + ']').forEach(el => el.setAttribute(attribute,t(el.getAttribute(keyAttribute))));
+    });
+    setNavOpen($('.sidebar').classList.contains('open'));
+    updatePasswordToggle();
+  }
+
+  function updatePasswordToggle() {
+    const showing = $('#password').type === 'text';
+    const button = $('.password-toggle');
+    button.setAttribute('aria-label', t(showing ? 'hidePassword' : 'showPassword'));
+    button.setAttribute('aria-pressed', showing);
+  }
 
   const seed = {
     supplies: [
@@ -19,73 +78,264 @@
       { id: 'DM-235', organization: 'East Shelter', category: 'FOOD', unit: 'PACK', totalQuantity: 120, allocatedQuantity: 0, urgency: 3, region: 'EAST', createdAt: '2026-12-14T14:08:00' }
     ],
     notices: [
-      { type: 'critical', title: 'Urgent demand needs review', body: 'DM-238 is 78% uncovered at East Shelter.', time: '12 min ago', unread: true },
-      { type: 'success', title: 'Allocation confirmed', body: '48 WATER BOX moved to East Shelter.', time: '38 min ago', unread: true },
-      { type: 'info', title: 'Inventory sync complete', body: 'North Depot reported 2 new batches.', time: '1 hr ago', unread: true }
+      { type: 'critical', title: 'noticeUrgent', body: 'noticeUrgentBody', params: {id:'DM-238', percent:78, site:'East Shelter'}, time: [-12,'minute'], unread: true },
+      { type: 'success', title: 'noticeAllocation', body: 'noticeAllocationBody', params: {quantity:48, unit:'BOX', site:'East Shelter'}, time: [-38,'minute'], unread: true },
+      { type: 'info', title: 'noticeSync', body: 'noticeSyncBody', params: {depot:'North Depot', count:2}, time: [-1,'hour'], unread: true }
     ],
     allocations: [
-      { id: 'AL-094', demand: 'DM-238', category: 'WATER', quantity: 48, unit: 'BOX', destination: 'East Shelter', status: 'IN_TRANSIT', updated: '12 min ago' },
-      { id: 'AL-093', demand: 'DM-237', category: 'FOOD', quantity: 100, unit: 'PACK', destination: 'Harbour Relief Point', status: 'DELIVERED', updated: '2 hr ago' },
-      { id: 'AL-092', demand: 'DM-236', category: 'BLANKET', quantity: 70, unit: 'PIECE', destination: 'West Community Hub', status: 'DELIVERED', updated: 'Yesterday' }
+      { id: 'AL-094', demand: 'DM-238', category: 'WATER', quantity: 48, unit: 'BOX', destination: 'East Shelter', status: 'IN_TRANSIT', updated: [-12,'minute'] },
+      { id: 'AL-093', demand: 'DM-237', category: 'FOOD', quantity: 100, unit: 'PACK', destination: 'Harbour Relief Point', status: 'DELIVERED', updated: [-2,'hour'] },
+      { id: 'AL-092', demand: 'DM-236', category: 'BLANKET', quantity: 70, unit: 'PIECE', destination: 'West Community Hub', status: 'DELIVERED', updated: [-1,'day'] }
     ]
   };
   state.supplies = structuredClone(seed.supplies); state.demands = structuredClone(seed.demands); state.notices = structuredClone(seed.notices); state.allocations = structuredClone(seed.allocations);
 
-  const labels = { WATER: 'Drinking water', FOOD: 'Food packs', BLANKET: 'Blankets' };
-  const roles = { COORDINATOR: 'Coordinator', SITE: 'Shelter lead', PROVIDER: 'Supply provider' };
+  const roles = {COORDINATOR:'roleCoordinator', SITE:'roleSite', PROVIDER:'roleProvider'};
   const navByRole = {
-    COORDINATOR: [['overview','Overview','i-grid'],['demands','Needs & requests','i-pin'],['recommendations','Smart recommendations','i-spark'],['inventory','Inventory network','i-box'],['allocations','Allocations','i-truck'],['notifications','Notifications','i-bell']],
-    SITE: [['overview','My situation','i-grid'],['demands','My requests','i-pin'],['allocations','My deliveries','i-truck'],['notifications','Updates','i-bell']],
-    PROVIDER: [['overview','Depot overview','i-grid'],['inventory','My inventory','i-box'],['allocations','Allocations','i-truck'],['notifications','Updates','i-bell']]
+    COORDINATOR: [['overview','overview','i-grid'],['demands','demands','i-pin'],['recommendations','recommendations','i-spark'],['inventory','inventory','i-box'],['allocations','allocations','i-truck'],['notifications','notifications','i-bell'],['settings','settings','i-settings']],
+    SITE: [['overview','siteOverview','i-grid'],['demands','siteDemands','i-pin'],['allocations','siteAllocations','i-truck'],['notifications','updates','i-bell'],['settings','settings','i-settings']],
+    PROVIDER: [['overview','providerOverview','i-grid'],['inventory','providerInventory','i-box'],['allocations','allocations','i-truck'],['notifications','updates','i-bell'],['settings','settings','i-settings']]
   };
 
   function escapeHtml(value) { return String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
-  function icon(name) { return `<svg class="icon"><use href="#${name}"></use></svg>`; }
-  function toast(title, message, type = '') { const node = document.createElement('div'); node.className = `toast ${type}`; node.innerHTML = `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(message)}</span>`; $('#toast-region').append(node); setTimeout(() => node.remove(), 4200); }
-  function setLoading(button, loading) { if (!button) return; button.disabled = loading; button.dataset.oldText ??= button.innerHTML; button.innerHTML = loading ? '<span class="spinner"></span> Working…' : button.dataset.oldText; }
-  function roleName() { return roles[state.user?.role] || 'Coordinator'; }
+  function icon(name) { return `<svg class="icon" aria-hidden="true"><use href="#${name}"></use></svg>`; }
+  function toast(title, message, type = '', params) {
+    const node = document.createElement('div');
+    node.className = `toast ${type}`;
+    node.innerHTML = `<strong>${h(title)}</strong>${message ? `<span>${h(message,params)}</span>` : ''}`;
+    $('#toast-region').append(node);
+    setTimeout(() => node.remove(), 4200);
+  }
+  function setLoading(button, loading) {
+    button.disabled = loading;
+    button.querySelector('.spinner').hidden = !loading;
+    button.querySelector('span:last-of-type').textContent = t(loading ? 'working' : 'enterWorkspace');
+  }
+  const roleMessage = () => roles[state.user?.role] || roles.COORDINATOR;
   function initials(name) { return (name || 'LH').split(/\s+/).map(x => x[0]).slice(0,2).join('').toUpperCase(); }
-  function formatDate(value) { return new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(`${value}T00:00:00`)); }
-  function statusLabel(value) { return ({IN_TRANSIT:'In transit',DELIVERED:'Delivered',PENDING:'Pending review',CANCELLED:'Cancelled'})[value] || value; }
-  function categoryClass(category) { return category.toLowerCase(); }
+  function formatDate(value, short = false) {
+    const date = new Date(String(value).slice(0,10) + 'T00:00:00Z');
+    if (!Number.isFinite(date.getTime())) return t('unknown');
+    return new Intl.DateTimeFormat(locale(), {timeZone:'UTC', day:'numeric', month:'short', ...(short ? {} : {year:'numeric'})}).format(date);
+  }
+  function weekday(index, width = 'narrow') {
+    return new Intl.DateTimeFormat(locale(), {timeZone:'UTC', weekday:width}).format(new Date(Date.UTC(2026,11,14+index)));
+  }
+  function relativeTime([value, unit]) {
+    return value === 0 ? t('justNow') : new Intl.RelativeTimeFormat(locale(), {numeric:'auto'}).format(value, unit);
+  }
+  const statusLabel = code => label({IN_TRANSIT:'inTransit',DELIVERED:'delivered',PENDING:'pendingReview',CANCELLED:'cancelled'}, code);
+  function categoryClass(category) { return String(category || '').toLowerCase().replace(/[^a-z]/g, ''); }
   function coverage(demand) { return Math.min(100, Math.round((demand.allocatedQuantity / demand.totalQuantity) * 100)); }
   function visibleSupplies() { if (state.user?.role === 'PROVIDER') return state.supplies.filter(s => s.organizationId === state.user.organizationId); return state.supplies; }
   function visibleDemands() { if (state.user?.role === 'SITE') return state.demands.filter(d => d.organization === 'East Shelter'); return state.demands; }
 
   async function api(path, options = {}) { const response = await fetch(`/api/${path}`, { credentials:'same-origin', headers:{'Content-Type':'application/json', ...(options.headers || {})}, ...options }); const raw = await response.text(); let data = null; try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; } if (!response.ok) { const error = new Error(data?.message || `Request failed (${response.status})`); error.status = response.status; throw error; } return data; }
-  async function attemptLogin(username, password) { try { const identity = await api('auth/login', {method:'POST', body:JSON.stringify({username,password})}); return {...identity, demo:false}; } catch (error) { if ([400,401,403].includes(error.status)) throw error; const demoUsers = new Set(['provider','partner','coordinator','site']); if (!demoUsers.has(username)) throw new Error('Use provider, partner, coordinator or site for the local demo.'); const role = username === 'site' ? 'SITE' : username === 'provider' || username === 'partner' ? 'PROVIDER' : 'COORDINATOR'; return {username, role, organizationId: role === 'SITE' ? 4 : role === 'PROVIDER' ? (username === 'partner' ? 2 : 1) : 3, demo:true}; } }
+  async function attemptLogin(username, password) { try { const identity = await api('auth/login', {method:'POST', body:JSON.stringify({username,password})}); return {...identity, demo:false}; } catch (error) { if ([400,401,403].includes(error.status)) throw error; const demoUsers = new Set(['provider','partner','coordinator','site']); if (!demoUsers.has(username)) throw Object.assign(new Error('Invalid demo user'), {messageKey:'invalidDemo'}); const role = username === 'site' ? 'SITE' : username === 'provider' || username === 'partner' ? 'PROVIDER' : 'COORDINATOR'; return {username, role, organizationId: role === 'SITE' ? 4 : role === 'PROVIDER' ? (username === 'partner' ? 2 : 1) : 3, demo:true}; } }
 
-  function renderNav() { const nav = $('#main-nav'); nav.innerHTML = (navByRole[state.user.role] || navByRole.COORDINATOR).map(([page,label,ico]) => `<button class="nav-item ${state.page === page ? 'active' : ''}" data-page="${page}">${icon(ico)}<span class="nav-label">${label}</span>${page === 'notifications' ? '<span class="nav-count">3</span>' : ''}</button>`).join(''); $$('.nav-item', nav).forEach(button => button.addEventListener('click', () => { state.page = button.dataset.page; renderNav(); renderPage(); })); }
-  function renderShell() { $('#login-screen').classList.add('hidden'); $('#workspace').classList.remove('hidden'); $('#demo-banner').classList.toggle('hidden', !state.demo); $('#user-name').textContent = state.user.username === 'coordinator' ? 'Liu Hongming' : state.user.username; $('#user-role').textContent = roleName(); $('#user-avatar').textContent = initials(state.user.username === 'coordinator' ? 'Liu Hongming' : state.user.username); renderNav(); renderPage(); hydrateSupplies(); }
-  async function hydrateSupplies() { if (state.demo) return; try { const rows = await api('supplies?availableOnly=false&limit=100&offset=0'); if (Array.isArray(rows) && rows.length) { state.supplies = rows.map(row => ({...row, organization: row.organization || (row.organizationId === 1 ? 'North Depot' : row.organizationId === 2 ? 'South Depot' : 'Network depot')})); renderPage(); toast('Live inventory loaded','The table is reading from the ReliefMatch service.'); } } catch { toast('Using preview inventory','The service is reachable for login, but inventory data is not available yet.','error'); } }
-  function pageHeader(title, desc, action = '') { return `<div class="page-heading"><div><div class="section-label">${roleName()} workspace</div><h1>${title}</h1><p>${desc}</p></div>${action}</div>`; }
-  function statCard(value, label, ico, trend, tone = '') { return `<div class="stat-card"><div class="stat-icon ${tone}">${icon(ico)}</div><div class="stat-value">${value}</div><div class="stat-name">${label}</div><div class="stat-trend ${tone === 'warn' ? 'warn' : ''}">${trend}</div></div>`; }
-  function renderOverview() {
-    const supplies = visibleSupplies(); const demands = visibleDemands(); const open = demands.filter(d => d.totalQuantity > d.allocatedQuantity); const inventory = supplies.reduce((n,s) => n + s.remainingQuantity,0); const urgent = open.filter(d => d.urgency === 3).length;
-    return pageHeader('Good morning, Liu.', 'Here is the signal from your coordination network.', '<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' Log a new need</button>') + `<div class="dashboard-grid">${statCard(open.length,'Open requests','i-pin',`${urgent} urgent today`)}${statCard(inventory.toLocaleString(),'Units ready to move','i-box','Across 4 depots')} ${statCard('78%','Coverage this week','i-spark','↑ 12% vs last week')} ${statCard('03','Needs attention','i-bell','Review before 11:00','warn')}</div><div class="columns-2"><section class="panel"><div class="panel-header"><div><div class="panel-title">Coordination pulse</div><div class="panel-subtitle">Recent actions across the network</div></div><button class="text-button" data-page-link="notifications">View all</button></div><div class="activity-list">${state.notices.map((n,i)=>`<div class="activity-item"><div class="activity-marker ${n.type==='critical'?'warn':''}">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div class="activity-copy"><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.body)}</p></div><div class="activity-time">${n.time}</div></div>`).join('')}</div></section><section class="panel"><div class="panel-header"><div><div class="panel-title">Weekly coverage</div><div class="panel-subtitle">Suggested quantity matched to need</div></div><span class="status-pill success">+12%</span></div><div class="coverage-chart"><i class="chart-line one"></i><i class="chart-line two"></i><i class="chart-line three"></i>${[58,72,63,84,78,91,78].map((v,i)=>`<div class="bar-wrap"><div class="bar" style="height:${v}%"></div><span class="bar-label">${['M','T','W','T','F','S','S'][i]}</span></div>`).join('')}</div><div class="chart-caption">Best day: Saturday · 91% coverage</div></section></div><div class="insight-card"><div class="eyebrow">A useful next move</div><h3>${urgent ? 'One urgent request needs a decision.' : 'The network is balanced today.'}</h3><p>${urgent ? `East Shelter is still waiting on <b>${open[0].totalQuantity - open[0].allocatedQuantity} ${labels[open[0].category].toLowerCase()}</b>. Open Smart recommendations to see the most explainable match.` : 'All active needs have a clear path to fulfilment. Keep an eye on water stock expiring this week.'}</p></div>`;
+  function renderNav() { const nav = $('#main-nav'); nav.innerHTML = (navByRole[state.user.role] || navByRole.COORDINATOR).map(([page,label,ico]) => `<button class="nav-item ${state.page === page ? 'active' : ''}" data-page="${page}"${state.page === page ? ' aria-current="page"' : ''}>${icon(ico)}<span class="nav-label">${h(label)}</span>${page === 'notifications' && unreadCount() ? `<span class="nav-count">${number(unreadCount())}</span>` : ''}</button>`).join(''); $$('.nav-item', nav).forEach(button => button.addEventListener('click', () => { state.page = button.dataset.page; setNavOpen(false); renderNav(); renderPage(); $('#page-heading').focus({preventScroll:true}); })); }
+  function renderChrome() {
+    $('#user-name').textContent = userName();
+    $('#user-role').textContent = t(roleMessage());
+    $('.notification-count').textContent = number(unreadCount());
+    $('.notification-count').classList.toggle('hidden', !unreadCount());
+    $('#notification-button').setAttribute('aria-label', unreadCount() ? t('notificationsWithUnread',{count:number(unreadCount())}) : t('notifications'));
   }
-  function renderDemands() { const demands = visibleDemands(); return pageHeader(state.user.role === 'SITE' ? 'My requests' : 'Needs & requests','Every request has a story, a place and a next action.','<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' Log a new need</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="demand-search" placeholder="Search requests…"></div><button class="filter-button" type="button">${icon('i-filter')} Filters</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Request</th><th>Need</th><th>Urgency</th><th>Coverage</th><th>State</th><th></th></tr></thead><tbody id="demand-rows">${demands.map(d=>demandRow(d)).join('')}</tbody></table></div></section>`; }
-  function demandRow(d) { const cover = coverage(d); return `<tr><td><div class="item-name"><span class="item-swatch ${categoryClass(d.category)}"></span>${d.id}<span class="muted">· ${escapeHtml(d.organization)}</span></div><small class="muted">${formatDate(d.createdAt.slice(0,10))} · ${d.region}</small></td><td>${labels[d.category]}<br><span class="muted">${d.allocatedQuantity.toLocaleString()} / ${d.totalQuantity.toLocaleString()} ${d.unit.toLowerCase()}</span></td><td><span class="status-pill ${d.urgency===3?'danger':d.urgency===2?'warning':''}">${d.urgency===3?'Urgent':d.urgency===2?'High':'Standard'}</span></td><td><div class="mini-progress"><span style="width:${cover}%"></span></div><small class="muted">${cover}%</small></td><td><span class="status-pill ${cover===100?'success':'warning'}">${cover===100?'Covered':'Open'}</span></td><td><button class="text-button" data-demand-id="${d.id}">Open</button></td></tr>`; }
-  function renderInventory() { const supplies = visibleSupplies(); return pageHeader(state.user.role === 'PROVIDER' ? 'My inventory' : 'Inventory network','Know what is available before making a promise.','<button class="primary-button" data-action="new-supply">'+icon('i-plus')+' Register batch</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="inventory-search" placeholder="Search inventory…"></div><button class="filter-button" type="button">${icon('i-filter')} Available only</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Batch</th><th>Depot</th><th>Available</th><th>Expiry</th><th>Readiness</th><th></th></tr></thead><tbody>${supplies.map(s=>`<tr><td><div class="item-name"><span class="item-swatch ${categoryClass(s.category)}"></span>${labels[s.category]}</div><small class="muted">#${s.id} · ${s.unit}</small></td><td>${escapeHtml(s.organization || (s.organizationId===1?'North Depot':'South Depot'))}<br><small class="muted">${s.region}</small></td><td><strong>${s.remainingQuantity.toLocaleString()}</strong> <span class="muted">/ ${s.initialQuantity}</span></td><td><span class="status-pill ${s.expiryDate <= '2026-12-20'?'warning':''}">${formatDate(s.expiryDate)}</span></td><td><div class="mini-progress"><span style="width:${Math.round(s.remainingQuantity/s.initialQuantity*100)}%"></span></div><small class="muted">${Math.round(s.remainingQuantity/s.initialQuantity*100)}%</small></td><td><button class="text-button" data-supply-id="${s.id}">Details</button></td></tr>`).join('')}</tbody></table></div></section>`; }
-  function renderRecommendations() { const demand = state.demands.find(d => d.id === 'DM-238'); const mode = state.compareMode === 'balanced' ? 'Balanced' : 'Urgency-first'; const factors = [{name:'Urgency', value:state.compareMode==='balanced'?82:96, weight:state.compareMode==='balanced'?'40%':'70%', detail:'Level 3 · critical'}, {name:'Shelf life', value:78, weight:state.compareMode==='balanced'?'30%':'15%', detail:'5 days remaining'}, {name:'Distance', value:64, weight:state.compareMode==='balanced'?'30%':'15%', detail:'East → North · 6 units'}]; return pageHeader('Smart recommendations','A transparent starting point for a human decision.','<button class="secondary-button" data-action="compare">Compare weight sets</button>') + `<div class="recommendation-layout"><section class="panel"><div class="panel-header"><div><div class="panel-title">Suggested match</div><div class="panel-subtitle">For ${demand.id} · ${labels[demand.category]} at ${demand.organization}</div></div><span class="status-pill danger">Urgent</span></div><div class="allocation-stepper"><div class="step active"><span>1</span>Need</div><div class="step active"><span>2</span>Match</div><div class="step"><span>3</span>Confirm</div><div class="step"><span>4</span>Deliver</div></div><div class="score-row"><div class="score-copy"><strong>North Depot · batch #1042</strong><span>124 BOX available · expires ${formatDate('2026-12-20')}</span></div><div class="score-value">${mode === 'Balanced' ? '78' : '86'}<small>/100</small></div><div class="score-weight">Recommended<br><b>48 BOX</b></div></div>${factors.map(f=>`<div class="score-row"><div class="score-copy"><strong>${f.name}</strong><span>${f.detail}</span></div><div class="score-bar"><span style="width:${f.value}%"></span></div><div class="score-weight">${f.weight}</div></div>`).join('')}<div class="form-actions"><button class="secondary-button" data-action="dismiss-recommendation">Keep reviewing</button><button class="primary-button" data-action="confirm-allocation">Confirm ${mode.toLowerCase()} match ${icon('i-arrow')}</button></div></section><section><div class="panel"><div class="panel-header"><div><div class="panel-title">Explain the score</div><div class="panel-subtitle">Every factor stays visible</div></div>${icon('i-spark')}</div><p class="muted" style="font-size:12px;line-height:1.7;margin:0">The recommendation favours this batch because it balances <b style="color:var(--cyan)">critical urgency</b>, a short shelf life and a reachable region. Previewing never reserves inventory. The server rechecks stock at confirmation.</p><div class="weight-compare"><div class="weight-card ${state.compareMode==='balanced'?'highlight':''}"><strong>Balanced</strong><span>40 urgency · 30 shelf · 30 distance</span><b>78</b></div><div class="weight-card ${state.compareMode==='urgency'?'highlight':''}"><strong>Urgency-first</strong><span>70 urgency · 15 shelf · 15 distance</span><b>86</b></div></div></div><div class="insight-card"><div class="eyebrow">Decision note</div><h3>Human review stays in control.</h3><p>Choose the option that fits the current situation. The score is a reasoned suggestion, not an automatic decision.</p></div></section></div>`; }
-  function renderAllocations() { return pageHeader('Allocations','Keep the hand-off visible from confirmation to arrival.','<button class="primary-button" data-page-link="recommendations">'+icon('i-spark')+' Open recommendations</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" placeholder="Search allocation ID…"></div><button class="filter-button" type="button">${icon('i-filter')} All states</button></div><table class="data-table"><thead><tr><th>Allocation</th><th>Destination</th><th>Quantity</th><th>Status</th><th>Updated</th><th></th></tr></thead><tbody>${state.allocations.map(a=>`<tr><td><div class="item-name">${a.id}</div><small class="muted">${a.demand} · ${labels[a.category]}</small></td><td>${escapeHtml(a.destination)}</td><td>${a.quantity} ${a.unit}</td><td><span class="status-pill ${a.status==='DELIVERED'?'success':a.status==='CANCELLED'?'danger':'warning'}">${statusLabel(a.status)}</span></td><td class="muted">${a.updated}</td><td><button class="text-button" data-allocation-id="${a.id}">Open</button></td></tr>`).join('')}</tbody></table></section>`; }
-  function renderNotifications() { return pageHeader('Notifications','Small signals, timely decisions.','<button class="secondary-button" data-action="mark-read">Mark all as read</button>') + `<div class="columns-2"><section class="panel"><div class="panel-header"><div><div class="panel-title">Your updates</div><div class="panel-subtitle">The latest activity in your scope</div></div><span class="status-pill">3 new</span></div><div class="notice-list">${state.notices.map(n=>`<article class="notice-card ${n.unread?'unread':''}"><div class="notice-icon">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.body)}</p><time>${n.time}</time></div></article>`).join('')}</div></section><section class="panel"><div class="panel-title">Notification preferences</div><div class="panel-subtitle" style="margin-bottom:20px">Choose what deserves your attention.</div>${[['Urgent requests','When a high-priority need is logged'],['Allocation status','When a delivery changes state'],['Inventory alerts','When stock is low or near expiry']].map((x,i)=>`<label class="pref-row"><span><strong>${x[0]}</strong><small>${x[1]}</small></span><input type="checkbox" ${i<2?'checked':''}><i class="switch"></i></label>`).join('')}</section></div>`; }
-  function renderPage() { const title = {overview:'Overview',demands:'Needs & requests',inventory:'Inventory network',recommendations:'Smart recommendations',allocations:'Allocations',notifications:'Notifications'}[state.page] || 'Overview'; $('#page-title').textContent = title; const pages = {overview:renderOverview,demands:renderDemands,inventory:renderInventory,recommendations:renderRecommendations,allocations:renderAllocations,notifications:renderNotifications}; $('#page-content').innerHTML = (pages[state.page] || renderOverview)(); bindPageActions(); }
-  function bindPageActions() { $$('[data-page-link]').forEach(el => el.addEventListener('click', () => { state.page = el.dataset.pageLink; renderNav(); renderPage(); })); $$('[data-action]').forEach(el => el.addEventListener('click', () => handleAction(el.dataset.action))); $$('.data-table [data-demand-id]').forEach(el => el.addEventListener('click', () => openDemand(el.dataset.demandId))); $$('.data-table [data-supply-id]').forEach(el => el.addEventListener('click', () => openSupply(el.dataset.supplyId))); $$('.data-table [data-allocation-id]').forEach(el => el.addEventListener('click', () => openAllocation(el.dataset.allocationId))); const search = $('#demand-search'); if (search) search.addEventListener('input', () => { const term = search.value.toLowerCase(); $$('#demand-rows tr').forEach(row => row.classList.toggle('hidden', !row.textContent.toLowerCase().includes(term))); }); }
-  function openDemand(id) { const d = state.demands.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">REQUEST ${d.id}</div><h2>${labels[d.category]} for ${escapeHtml(d.organization)}</h2><p class="muted">${d.region} · created ${formatDate(d.createdAt.slice(0,10))}</p><div class="modal-stat-grid"><div><b>${d.totalQuantity - d.allocatedQuantity}</b><span>still needed</span></div><div><b>${d.urgency}/3</b><span>urgency level</span></div><div><b>${coverage(d)}%</b><span>covered</span></div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>Close</button><button class="primary-button" data-action="recommend-from-modal">Find a match ${icon('i-arrow')}</button></div>`); }
-  function openSupply(id) { const s = state.supplies.find(x=>String(x.id)===String(id)); showModal(`<div class="modal-eyebrow">BATCH #${s.id}</div><h2>${labels[s.category]}</h2><p class="muted">${s.organization || 'Depot'} · ${s.region}</p><div class="modal-stat-grid"><div><b>${s.remainingQuantity}</b><span>units available</span></div><div><b>${Math.round(s.remainingQuantity/s.initialQuantity*100)}%</b><span>remaining</span></div><div><b>${formatDate(s.expiryDate).split(' ').slice(0,2).join(' ')}</b><span>expiry date</span></div></div><div class="modal-actions"><button class="primary-button" data-close-modal>Done</button></div>`); }
-  function openAllocation(id) { const a = state.allocations.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">ALLOCATION ${a.id}</div><h2>${labels[a.category]} to ${escapeHtml(a.destination)}</h2><p class="muted">${a.quantity} ${a.unit} · ${a.demand}</p><div class="allocation-stepper"><div class="step active"><span>✓</span>Confirmed</div><div class="step ${a.status!=='PENDING'?'active':''}"><span>${a.status==='PENDING'?'2':'✓'}</span>In transit</div><div class="step ${a.status==='DELIVERED'?'active':''}"><span>3</span>Delivered</div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>Close</button><button class="primary-button" data-close-modal>Update status</button></div>`); }
-  function showModal(body) { $('#modal-root').innerHTML = `<div class="modal-backdrop" data-close-modal><div class="modal-card" role="dialog" aria-modal="true" onclick="event.stopPropagation()">${body}</div></div>`; $$('[data-close-modal]').forEach(el=>el.addEventListener('click', closeModal)); $$('.modal-card [data-action]').forEach(el=>el.addEventListener('click', () => handleAction(el.dataset.action))); }
-  function closeModal() { $('#modal-root').innerHTML = ''; }
-  function showForm(type) { const demand = type === 'demand'; showModal(`<div class="modal-eyebrow">${demand?'NEW NEED':'NEW INVENTORY BATCH'}</div><h2>${demand?'Log a need':'Register a batch'}</h2><p class="muted">${demand?'Make the need clear enough for the network to respond.':'Add stock with a clear expiry date.'}</p><form id="modal-form"><label class="field-label">Category</label><select class="select-input" name="category"><option value="WATER">Drinking water</option><option value="FOOD">Food packs</option><option value="BLANKET">Blankets</option></select><div class="form-grid"><div><label class="field-label">Quantity</label><input class="text-input" name="quantity" type="number" min="1" required></div><div><label class="field-label">Region</label><select class="select-input" name="region"><option>NORTH</option><option>SOUTH</option><option>EAST</option><option>WEST</option><option>CENTRAL</option></select></div></div>${demand?'<div><label class="field-label">Urgency</label><select class="select-input" name="urgency"><option value="3">Urgent</option><option value="2">High</option><option value="1">Standard</option></select></div>':'<label class="field-label">Expiry date</label><input class="text-input" name="expiryDate" type="date" min="2026-12-15" required>'}<div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button class="primary-button" type="submit">Save ${icon('i-arrow')}</button></div></form>`); $('#modal-form').addEventListener('submit', e => { e.preventDefault(); const data = Object.fromEntries(new FormData(e.target)); if (!data.quantity || Number(data.quantity) < 1) return toast('Check the quantity','Enter a positive whole number.','error'); if (demand) { state.demands.unshift({id:`DM-${240 + state.demands.length}`,organization:'East Shelter',category:data.category,unit:data.category==='WATER'?'BOX':data.category==='FOOD'?'PACK':'PIECE',totalQuantity:Number(data.quantity),allocatedQuantity:0,urgency:Number(data.urgency),region:data.region,createdAt:new Date().toISOString()}); closeModal(); toast('Need logged','The coordination network can now see this request.'); state.page='demands'; renderNav(); renderPage(); } else { const unit = data.category==='WATER'?'BOX':data.category==='FOOD'?'PACK':'PIECE'; state.supplies.unshift({id:1043+state.supplies.length,organizationId:state.user.organizationId || 1,organization:state.user.username==='partner'?'South Depot':'North Depot',category:data.category,unit,region:data.region,initialQuantity:Number(data.quantity),remainingQuantity:Number(data.quantity),expiryDate:data.expiryDate}); closeModal(); toast('Batch registered','Inventory is ready to be matched.'); state.page='inventory'; renderNav(); renderPage(); } }); }
-  function handleAction(action) { if (action === 'new-demand') showForm('demand'); if (action === 'new-supply') showForm('supply'); if (action === 'compare') { state.compareMode = state.compareMode === 'balanced' ? 'urgency' : 'balanced'; renderPage(); toast('Weight set changed', state.compareMode === 'balanced' ? 'Balanced scoring is now active.' : 'Urgency-first scoring is now active.'); } if (action === 'confirm-allocation') { closeModal(); const d = state.demands.find(x=>x.id==='DM-238'); d.allocatedQuantity += 48; const s=state.supplies.find(x=>x.id===1042); s.remainingQuantity -= 48; state.allocations.unshift({id:'AL-095',demand:d.id,category:d.category,quantity:48,unit:d.unit,destination:d.organization,status:'PENDING',updated:'Just now'}); toast('Allocation ready','48 boxes are queued for confirmation.'); state.page='allocations'; renderNav(); renderPage(); } if (action === 'dismiss-recommendation') toast('Kept for review','No inventory was reserved.'); if (action === 'mark-read') { state.notices.forEach(n=>n.unread=false); toast('All caught up','Your notification list is up to date.'); renderPage(); } if (action === 'recommend-from-modal') { closeModal(); state.page='recommendations'; renderNav(); renderPage(); } }
+  function renderShell() {
+    $('#login-screen').classList.add('hidden');
+    $('#workspace').classList.remove('hidden');
+    $('#demo-banner').classList.toggle('hidden', !state.demo);
+    $('#user-avatar').textContent = initials(state.user.username === 'coordinator' ? 'Liu Hongming' : state.user.username);
+    renderChrome();
+    renderNav();
+    renderPage();
+    hydrateSupplies();
+  }
+  async function hydrateSupplies() { if (state.demo) return; try { const activeUser = state.user; const rows = await api('supplies?availableOnly=false&limit=100&offset=0'); if (state.user !== activeUser) return; if (Array.isArray(rows)) { state.supplies = rows.map(row => ({...row, organization: row.organization || (row.organizationId === 1 ? 'North Depot' : row.organizationId === 2 ? 'South Depot' : 'Network depot')})); if (['overview','inventory','recommendations'].includes(state.page) && !$('#modal-root').open) renderPage(); } } catch { toast('previewInventory','previewInventoryBody','error'); } }
+  function pageHeader(title, action = '') {
+    return `<header class="page-heading"><h1 id="page-heading" tabindex="-1">${h(title)}</h1>${action}</header>`;
+  }
 
-  $('#login-form').addEventListener('submit', async event => { event.preventDefault(); const username = $('#username').value.trim().toLowerCase(); const password = $('#password').value; $('#username-error').textContent = ''; $('#password-error').textContent = ''; if (!username) { $('#username-error').textContent = 'Enter a demo username.'; return; } if (!password) { $('#password-error').textContent = 'Enter a password or use quick access.'; return; } const button = $('#login-button'); setLoading(button,true); try { state.user = await attemptLogin(username,password); state.demo = state.user.demo; if (state.demo) toast('Demo workspace opened','The service is unavailable, so local preview data is active.'); renderShell(); } catch (error) { $('#password-error').textContent = error.message || 'Unable to sign in.'; toast('Sign-in failed', error.message || 'Check the account details.', 'error'); } finally { setLoading(button,false); } });
+  function pageName() {
+    return (navByRole[state.user?.role] || navByRole.COORDINATOR).find(([page]) => page === state.page)?.[1] || state.page;
+  }
+  function statCard(value, label, ico, trend, tone = '') { return `<div class="stat-card"><div class="stat-icon ${tone}">${icon(ico)}</div><div class="stat-value">${value}</div><div class="stat-name">${h(label)}</div>${trend ? `<div class="stat-trend">${trend}</div>` : ''}</div>`; }
+  function noticeBody({body, params}) {
+    if (body === 'noticeUrgentBody') return h(body, {...params, percent:percent(params.percent), site:organizationName(params.site)});
+    if (body === 'noticeAllocationBody') return h(body, {quantity:quantity(params.quantity,params.unit), site:organizationName(params.site)});
+    return h(body, {depot:organizationName(params.depot), count:number(params.count)});
+  }
+
+  function renderOverview() {
+    const supplies = visibleSupplies(); const demands = visibleDemands(); const open = demands.filter(d => d.totalQuantity > d.allocatedQuantity); const inventory = supplies.reduce((n,s) => n + s.remainingQuantity,0); const urgent = open.filter(d => d.urgency === 3);
+    const depots = new Set(supplies.filter(s => s.remainingQuantity > 0).map(s => s.organizationId)).size;
+    return pageHeader(pageName(), '<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' '+h('newDemand')+'</button>') + `<div class="dashboard-grid">${statCard(number(open.length),'openRequests','i-pin',h('urgentToday',{count:number(urgent.length)}))}${statCard(number(inventory),'unitsReady','i-box',h('depotCountValue',{count:number(depots)}))} ${statCard(percent(78),'coverageWeek','i-spark',h('weekChange',{percent:percent(12)}))} ${statCard(number(unreadCount()),'needsAttention','i-bell','','warn')}</div><div class="columns-2"><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('coordinationPulse')}</h2></div><button class="text-button" data-page-link="notifications">${h('viewAll')}</button></div><div class="activity-list">${state.notices.map((n,i)=>`<div class="activity-item"><div class="activity-marker ${n.type==='critical'?'warn':''}">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div class="activity-copy"><strong>${h(n.title)}</strong><p>${noticeBody(n)}</p></div><div class="activity-time">${relativeTime(n.time)}</div></div>`).join('')}</div></section><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('weeklyCoverage')}</h2></div><span class="status-pill success">+12%</span></div><div class="coverage-chart"><i class="chart-line one"></i><i class="chart-line two"></i><i class="chart-line three"></i>${[58,72,63,84,78,91,78].map((v,i)=>`<div class="bar-wrap"><div class="bar" style="height:${v}%"></div><span class="bar-label">${weekday(i)}</span></div>`).join('')}</div><div class="chart-caption">${h('chartBestDay',{day:weekday(5,'long'),rate:percent(91)})}</div></section></div>`;
+  }
+  function renderDemands() { const demands = visibleDemands(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' '+h('newDemand')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="demand-search" placeholder="${h('searchDemands')}" aria-label="${h('searchDemands')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('filters')}</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('request')}</th><th scope="col">${h('need')}</th><th scope="col">${h('urgency')}</th><th scope="col">${h('coverage')}</th><th scope="col">${h('state')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody id="demand-rows">${demands.map(d=>demandRow(d)).join('')}</tbody></table></div></section>`; }
+  function demandRow(d) { const cover = coverage(d); return `<tr><td><div class="item-name" id="demand-${escapeHtml(d.id)}"><span class="item-swatch ${categoryClass(d.category)}"></span>${escapeHtml(d.id)}<span class="muted">· ${escapeHtml(organizationName(d.organization))}</span></div><small class="muted">${formatDate(d.createdAt.slice(0,10))} · ${escapeHtml(regionName(d.region))}</small></td><td>${escapeHtml(categoryName(d.category))}<br><span class="muted">${number(d.allocatedQuantity)} / ${escapeHtml(quantity(d.totalQuantity,d.unit))}</span></td><td><span class="status-pill ${d.urgency===3?'danger':d.urgency===2?'warning':''}">${h(urgencyKey(d.urgency))}</span></td><td><div class="mini-progress"><span style="width:${cover}%"></span></div><small class="muted">${percent(cover)}</small></td><td><span class="status-pill ${cover===100?'success':'warning'}">${h(cover===100?'covered':'demandOpen')}</span></td><td><button class="text-button" data-demand-id="${d.id}" aria-describedby="demand-${escapeHtml(d.id)}">${h('openDetails')}</button></td></tr>`; }
+  function renderInventory() { const supplies = visibleSupplies(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-supply">'+icon('i-plus')+' '+h('registerBatch')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="inventory-search" placeholder="${h('searchInventory')}" aria-label="${h('searchInventory')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('availableOnly')}</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('batch')}</th><th scope="col">${h('depot')}</th><th scope="col">${h('available')}</th><th scope="col">${h('expiry')}</th><th scope="col">${h('readiness')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${supplies.map(s=>`<tr><td><div class="item-name" id="supply-${escapeHtml(s.id)}"><span class="item-swatch ${categoryClass(s.category)}"></span>${escapeHtml(categoryName(s.category))}</div><small class="muted">#${escapeHtml(s.id)} · ${escapeHtml(unitName(s.unit))}</small></td><td>${escapeHtml(organizationName(s.organization))}<br><small class="muted">${escapeHtml(regionName(s.region))}</small></td><td><strong>${number(s.remainingQuantity)}</strong> <span class="muted">/ ${number(s.initialQuantity)}</span></td><td><span class="status-pill ${s.expiryDate <= '2026-12-20'?'warning':''}">${formatDate(s.expiryDate)}</span></td><td><div class="mini-progress"><span style="width:${Math.round(s.remainingQuantity/s.initialQuantity*100)}%"></span></div><small class="muted">${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</small></td><td><button class="text-button" data-supply-id="${escapeHtml(s.id)}" aria-describedby="supply-${escapeHtml(s.id)}">${h('details')}</button></td></tr>`).join('')}</tbody></table></div></section>`; }
+  const weightProfiles = {
+    balanced: {label:'balanced', score:78, weights:[40,30,30], urgency:82, confirm:'confirmBalanced'},
+    urgency: {label:'urgencyFirst', score:86, weights:[70,15,15], urgency:96, confirm:'confirmUrgency'}
+  };
+
+  function renderRecommendations() {
+    const demand = state.demands.find(d => d.id === 'DM-238');
+    const supply = state.supplies.find(s => s.id === 1042) || seed.supplies[0];
+    const profile = weightProfiles[state.compareMode];
+    const factors = [
+      ['urgency', h('criticalLevel',{level:3}), profile.urgency],
+      ['shelfLife', h('daysRemaining',{count:5}), 78],
+      ['distance', h('distanceBreakdown',{count:6}), 64]
+    ];
+    return pageHeader(pageName()) + `
+      <section class="panel match-panel" aria-labelledby="match-title">
+        <header class="match-header">
+          <div>
+            <h2 id="match-title">${h('matchFor',{id:demand.id,category:categoryName(demand.category),site:organizationName(demand.organization)})}</h2>
+            <p>${h('batchAtDepot',{depot:organizationName(supply.organization),id:supply.id})}</p>
+          </div>
+          <span class="status-pill danger">${h('urgent')}</span>
+        </header>
+        <dl class="match-summary">
+          <div><dt>${h('recommended')}</dt><dd>${escapeHtml(quantity(48,supply.unit))}</dd></div>
+          <div><dt>${h('available')}</dt><dd>${escapeHtml(quantity(supply.remainingQuantity,supply.unit))}</dd></div>
+          <div><dt>${h('expiryDate')}</dt><dd><time datetime="${escapeHtml(supply.expiryDate)}">${formatDate(supply.expiryDate)}</time></dd></div>
+        </dl>
+        <fieldset class="weight-options">
+          <legend>${h('weightPreset')}</legend>
+          <div class="choice-grid">${Object.entries(weightProfiles).map(([value, choice]) => `
+            <label class="choice-option">
+              <input type="radio" name="weight-mode" value="${value}" ${state.compareMode === value ? 'checked' : ''}>
+              <span>${h(choice.label)}</span><strong>${number(choice.score)}/100</strong>
+            </label>`).join('')}</div>
+        </fieldset>
+        <table class="data-table factors-table">
+          <caption>${h('explainScore')}</caption>
+          <thead><tr><th scope="col">${h('factor')}</th><th scope="col">${h('score')}</th><th scope="col">${h('weight')}</th></tr></thead>
+          <tbody>${factors.map(([name, detail, score], index) => `
+            <tr><th scope="row"><strong>${h(name)}</strong><span>${detail}</span></th>
+            <td>${number(score)}/100</td><td>${percent(profile.weights[index])}</td></tr>`).join('')}</tbody>
+        </table>
+        <div class="form-actions">
+          <button type="button" class="secondary-button" data-action="dismiss-recommendation">${h('keepReviewing')}</button>
+          <button type="button" class="primary-button" data-action="confirm-allocation">${h(profile.confirm)}</button>
+        </div>
+      </section>`;
+  }
+  function renderAllocations() { return pageHeader(pageName(),'<button class="primary-button" data-page-link="recommendations">'+icon('i-spark')+' '+h('openRecommendations')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" placeholder="${h('searchAllocations')}" aria-label="${h('searchAllocations')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('allStates')}</button></div><table class="data-table"><thead><tr><th scope="col">${h('allocation')}</th><th scope="col">${h('destination')}</th><th scope="col">${h('quantity')}</th><th scope="col">${h('status')}</th><th scope="col">${h('updated')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${state.allocations.map(a=>`<tr><td><div class="item-name" id="allocation-${escapeHtml(a.id)}">${a.id}</div><small class="muted">${a.demand} · ${escapeHtml(categoryName(a.category))}</small></td><td>${escapeHtml(organizationName(a.destination))}</td><td>${escapeHtml(quantity(a.quantity,a.unit))}</td><td><span class="status-pill ${a.status==='DELIVERED'?'success':a.status==='CANCELLED'?'danger':'warning'}">${statusLabel(a.status)}</span></td><td class="muted">${relativeTime(a.updated)}</td><td><button class="text-button" data-allocation-id="${a.id}" aria-describedby="allocation-${escapeHtml(a.id)}">${h('openDetails')}</button></td></tr>`).join('')}</tbody></table></section>`; }
+  function renderNotifications() { return pageHeader(pageName(),`<button class="secondary-button" data-action="mark-read">${h('markAllRead')}</button>`) + `<div class="columns-2"><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('unreadCount',{count:number(unreadCount())})}</h2></div></div><div class="notice-list">${state.notices.map(n=>`<article class="notice-card ${n.unread?'unread':''}"><div class="notice-icon">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div><strong>${h(n.title)}</strong><p>${noticeBody(n)}</p><time>${relativeTime(n.time)}</time></div></article>`).join('')}</div></section><section class="panel"><h2 class="panel-title">${h('notificationPreferences')}</h2>${['urgentRequests','allocationStatus','inventoryAlerts'].map((key,i)=>`<label class="pref-row"><span><strong>${h(key)}</strong></span><input type="checkbox" ${i<2?'checked':''}><i class="switch" aria-hidden="true"></i></label>`).join('')}</section></div>`; }
+  function renderSettings() {
+    const options = [['en','en','English'], ['zh','zh-CN','简体中文']];
+    return pageHeader('settings') + `
+      <fieldset class="panel settings-panel">
+        <legend>${h('language')}</legend>
+        <div class="language-options">${options.map(([lang,locale,name]) => `
+          <label class="choice-option">
+            <input type="radio" name="language" data-language="${lang}" value="${lang}" ${state.language === lang ? 'checked' : ''}>
+            <span lang="${locale}">${name}</span>
+          </label>`).join('')}</div>
+      </fieldset>`;
+  }
+  function renderPage() {
+    const pages = {overview:renderOverview,demands:renderDemands,inventory:renderInventory,recommendations:renderRecommendations,allocations:renderAllocations,notifications:renderNotifications,settings:renderSettings};
+    $('#page-content').innerHTML = (pages[state.page] || renderOverview)();
+    bindPageActions();
+  }
+  function bindPageActions() { $$('[data-page-link]').forEach(el => el.addEventListener('click', () => { state.page = el.dataset.pageLink; renderNav(); renderPage(); })); $$('[data-action]').forEach(el => el.addEventListener('click', () => handleAction(el.dataset.action))); $$('.data-table [data-demand-id]').forEach(el => el.addEventListener('click', () => openDemand(el.dataset.demandId))); $$('.data-table [data-supply-id]').forEach(el => el.addEventListener('click', () => openSupply(el.dataset.supplyId))); $$('.data-table [data-allocation-id]').forEach(el => el.addEventListener('click', () => openAllocation(el.dataset.allocationId))); const search = $('#demand-search'); if (search) search.addEventListener('input', () => { const term = search.value.toLowerCase(); $$('#demand-rows tr').forEach(row => row.classList.toggle('hidden', !row.textContent.toLowerCase().includes(term))); }); }
+  function openDemand(id) { const d = state.demands.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">${h('requestRef',{id:d.id})}</div><h2>${h('demandDetailTitle',{category:categoryName(d.category),site:organizationName(d.organization)})}</h2><p class="muted">${escapeHtml(regionName(d.region))} · ${h('createdDate',{date:formatDate(d.createdAt)})}</p><div class="modal-stat-grid"><div><b>${number(d.totalQuantity-d.allocatedQuantity)}</b><span>${h('stillNeeded')}</span></div><div><b>${d.urgency}/3</b><span>${h('urgencyLevel')}</span></div><div><b>${percent(coverage(d))}</b><span>${h('coveredLabel')}</span></div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button><button class="primary-button" data-action="recommend-from-modal">${h('findMatch')} ${icon('i-arrow')}</button></div>`); }
+  function openSupply(id) { const s = state.supplies.find(x=>String(x.id)===String(id)); showModal(`<div class="modal-eyebrow">${h('batchRef',{id:s.id})}</div><h2>${escapeHtml(categoryName(s.category))}</h2><p class="muted">${escapeHtml(organizationName(s.organization))} · ${escapeHtml(regionName(s.region))}</p><div class="modal-stat-grid"><div><b>${number(s.remainingQuantity)}</b><span>${h('availableUnits')}</span></div><div><b>${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</b><span>${h('remaining')}</span></div><div><b>${formatDate(s.expiryDate,true)}</b><span>${h('expiryDate')}</span></div></div><div class="modal-actions"><button class="primary-button" data-close-modal>${h('done')}</button></div>`); }
+  function openAllocation(id) { const a = state.allocations.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">${h('allocationRef',{id:a.id})}</div><h2>${h('allocationDetailTitle',{category:categoryName(a.category),site:organizationName(a.destination)})}</h2><p class="muted">${escapeHtml(quantity(a.quantity,a.unit))} · ${a.demand}</p><div class="allocation-stepper"><div class="step active"><span>✓</span>${h('confirmed')}</div><div class="step ${a.status!=='PENDING'?'active':''}"><span>${a.status==='PENDING'?'2':'✓'}</span>${h('inTransit')}</div><div class="step ${a.status==='DELIVERED'?'active':''}"><span>3</span>${h('delivered')}</div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button><button class="primary-button" data-close-modal>${h('updateStatus')}</button></div>`); }
+  function showModal(body) {
+    const dialog = $('#modal-root');
+    dialog.innerHTML = body;
+    $('h2',dialog).id = 'modal-heading';
+    dialog.showModal();
+  }
+
+  function closeModal() {
+    const dialog = $('#modal-root');
+    if (dialog.open) dialog.close();
+  }
+
+  $('#modal-root').addEventListener('click', event => {
+    const dialog = event.currentTarget;
+    const target = event.target;
+    if (target === dialog) {
+      const bounds = dialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right ||
+          event.clientY < bounds.top || event.clientY > bounds.bottom) closeModal();
+    } else if (target.closest('[data-close-modal]')) {
+      closeModal();
+    } else {
+      const action = target.closest('[data-action]')?.dataset.action;
+      if (action) handleAction(action);
+    }
+  });
+
+  function fieldError(id, key, params) {
+    const input = document.getElementById(id);
+    document.getElementById(input.getAttribute('aria-describedby')).textContent = t(key, params);
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  }
+
+  function showForm(type) { const demand = type === 'demand'; showModal(`<h2>${h(demand?'newDemand':'registerBatch')}</h2><form id="modal-form" novalidate><label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category"><option value="WATER">${h('water')}</option><option value="FOOD">${h('food')}</option><option value="BLANKET">${h('blanket')}</option></select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region">${Object.keys(regionKeys).map(code=>`<option value="${code}">${escapeHtml(regionName(code))}</option>`).join('')}</select></div></div>${demand?`<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>`:`<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`); $('#modal-form').addEventListener('submit', e => { e.preventDefault(); const data = Object.fromEntries(new FormData(e.target)); for (const input of $$('[aria-invalid="true"]',e.target)) { input.removeAttribute('aria-invalid'); document.getElementById(input.getAttribute('aria-describedby')).textContent = ''; } if (!Number.isInteger(Number(data.quantity)) || Number(data.quantity) < 1) { return fieldError('modal-quantity','invalidQuantity'); } if (!demand && (!data.expiryDate || data.expiryDate < today || $('#modal-expiryDate').validity.badInput || $('#modal-expiryDate').validity.rangeOverflow)) { return fieldError('modal-expiryDate','invalidExpiry',{date:formatDate(today)}); } if (demand) { state.demands.unshift({id:`DM-${240 + state.demands.length}`,organization:'East Shelter',category:data.category,unit:data.category==='WATER'?'BOX':data.category==='FOOD'?'PACK':'PIECE',totalQuantity:Number(data.quantity),allocatedQuantity:0,urgency:Number(data.urgency),region:data.region,createdAt:new Date().toISOString()}); closeModal(); toast('needLogged'); state.page='demands'; renderNav(); renderPage(); } else { const unit = data.category==='WATER'?'BOX':data.category==='FOOD'?'PACK':'PIECE'; state.supplies.unshift({id:1043+state.supplies.length,organizationId:state.user.organizationId || 1,organization:state.user.username==='partner'?'South Depot':'North Depot',category:data.category,unit,region:data.region,initialQuantity:Number(data.quantity),remainingQuantity:Number(data.quantity),expiryDate:data.expiryDate}); closeModal(); toast('batchRegistered'); state.page='inventory'; renderNav(); renderPage(); } }); }
+  function handleAction(action) { if (action === 'new-demand') showForm('demand'); if (action === 'new-supply') showForm('supply'); if (action === 'confirm-allocation') { closeModal(); const d = state.demands.find(x=>x.id==='DM-238'); d.allocatedQuantity += 48; const s=state.supplies.find(x=>x.id===1042) || (state.demo ? null : structuredClone(seed.supplies[0])); if (s && state.supplies.includes(s)) s.remainingQuantity -= 48; state.allocations.unshift({id:'AL-095',demand:d.id,category:d.category,quantity:48,unit:d.unit,destination:d.organization,status:'PENDING',updated:[0,'minute']}); toast('allocationReady','allocationReadyBody','',{quantity:quantity(48,d.unit)}); state.page='allocations'; renderNav(); renderPage(); } if (action === 'dismiss-recommendation') toast('keptForReview','keptForReviewBody'); if (action === 'mark-read') { state.notices.forEach(n=>n.unread=false); toast('allRead'); renderChrome(); renderNav(); renderPage(); } if (action === 'recommend-from-modal') { closeModal(); state.page='recommendations'; renderNav(); renderPage(); } }
+
+  $('#login-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const username = $('#username').value.trim().toLowerCase();
+    const password = $('#password').value;
+    for (const id of ['username','password']) {
+      document.getElementById(id).removeAttribute('aria-invalid');
+      document.getElementById(id + '-error').textContent = '';
+    }
+    if (!username) return fieldError('username','missingUsername');
+    if (!password) return fieldError('password','missingPassword');
+    const button = $('#login-button');
+    if (button.disabled) return;
+    setLoading(button,true);
+    try {
+      state.user = await attemptLogin(username,password);
+      state.demo = state.user.demo;
+      renderShell();
+      $('#page-heading').focus({preventScroll:true});
+    } catch (error) {
+      const key = error.messageKey || ([401,403].includes(error.status) ? 'invalidCredentials' : error.status === 400 ? 'invalidLoginInput' : 'loginUnavailable');
+      fieldError('password',key);
+    } finally { setLoading(button,false); }
+  });
   $$('.demo-grid button').forEach(button => button.addEventListener('click', () => { $('#username').value = button.dataset.demoUser; $('#password').value = 'demo-preview'; $('#login-form').requestSubmit(); }));
-  $('.password-toggle').addEventListener('click', () => { const input = $('#password'); input.type = input.type === 'password' ? 'text' : 'password'; });
-  $('#dismiss-demo').addEventListener('click', () => $('#demo-banner').classList.add('hidden'));
-  $('#mobile-menu').addEventListener('click', () => document.querySelector('.sidebar').classList.toggle('open'));
-  $('#refresh-button').addEventListener('click', () => { toast('Workspace refreshed','The latest local snapshot is now visible.'); renderPage(); });
-  $('#notification-button').addEventListener('click', () => { state.page='notifications'; renderNav(); renderPage(); document.querySelector('.sidebar').classList.remove('open'); });
-  $('#user-menu').addEventListener('click', () => { showModal(`<div class="modal-eyebrow">ACCOUNT</div><h2>${escapeHtml(state.user.username)}</h2><p class="muted">${roleName()} · session active</p><div class="modal-actions"><button class="secondary-button" data-close-modal>Stay here</button><button class="primary-button" data-action="logout">Sign out ${icon('i-logout')}</button></div>`); $('.modal-card [data-action="logout"]').addEventListener('click', async () => { try { await api('auth/logout',{method:'POST'}); } catch {} closeModal(); state.user=null; state.demo=false; $('#workspace').classList.add('hidden'); $('#login-screen').classList.remove('hidden'); $('#login-form').reset(); toast('Signed out','Your session has been closed.'); }); });
+  $('.password-toggle').addEventListener('click', () => { const input = $('#password'); input.type = input.type === 'password' ? 'text' : 'password'; updatePasswordToggle(); });
+  function setNavOpen(open) {
+    const button = $('#mobile-menu');
+    $('.sidebar').classList.toggle('open', open);
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-label', t(open ? 'closeNavigation' : 'openNavigation'));
+  }
+  $('#mobile-menu').addEventListener('click', () => {
+    const open = $('#mobile-menu').getAttribute('aria-expanded') !== 'true';
+    setNavOpen(open);
+    if (open) ($('#main-nav [aria-current="page"]') || $('#main-nav button'))?.focus();
+  });
+  $('.sidebar').addEventListener('keydown', event => {
+    if (event.key === 'Escape' && $('#mobile-menu').getAttribute('aria-expanded') === 'true') {
+      setNavOpen(false);
+      $('#mobile-menu').focus();
+    }
+  });
+  $('#refresh-button').addEventListener('click', () => { toast('refreshed'); renderPage(); });
+  $('#notification-button').addEventListener('click', () => { state.page='notifications'; renderNav(); renderPage(); setNavOpen(false); $('#page-heading').focus({preventScroll:true}); });
+  $('#page-content').addEventListener('change', event => {
+    const {name, value} = event.target;
+    if (name === 'language') setLanguage(value);
+    if (name === 'weight-mode' && Object.hasOwn(weightProfiles,value)) {
+      state.compareMode = value;
+      renderPage();
+      $(`input[name="weight-mode"][value="${value}"]`).focus({preventScroll:true});
+    }
+  });
+  $('#user-menu').addEventListener('click', () => { showModal(`<h2>${h('account')}</h2><p class="muted">${escapeHtml(state.user.username)} · ${h(roleMessage())}</p><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('stayHere')}</button><button class="primary-button" data-action="logout">${h('signOut')} ${icon('i-logout')}</button></div>`); $('#modal-root [data-action="logout"]').addEventListener('click', async () => { try { await api('auth/logout',{method:'POST'}); } catch {} closeModal(); state.user=null; state.demo=false; $('#workspace').classList.add('hidden'); $('#login-screen').classList.remove('hidden'); setNavOpen(false); state.page='overview'; $('#login-form').reset(); $('#username').focus(); $('#password').type = 'password'; updatePasswordToggle(); toast('signedOut'); }); });
+  renderLanguage();
 })();

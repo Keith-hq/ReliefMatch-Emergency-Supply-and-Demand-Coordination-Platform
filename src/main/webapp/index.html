@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#071521">
-  <meta name="description" content="ReliefMatch emergency supply and demand coordination platform">
-  <title>ReliefMatch · coordination console</title>
+  <meta name="description" content="ReliefMatch emergency supply and demand coordination platform" data-i18n-content="metaDescription">
+  <title data-i18n="tabTitle">ReliefMatch · coordination console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -26,56 +26,51 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a2 2 0 0 1-2.8 2.8l-.1-.1a2 2 0 0 0-3.4 1.4v.2a2 2 0 0 1-4 0v-.2a2 2 0 0 0-3.4-1.4l-.1.1A2 2 0 0 1 3 15.1l.1-.1A2 2 0 0 0 1.7 11.6h-.2a2 2 0 0 1 0-4h.2A2 2 0 0 0 3.1 4.2L3 4.1A2 2 0 0 1 5.8 1.3l.1.1a2 2 0 0 0 3.4-1.4v-.2a2 2 0 0 1 4 0V0a2 2 0 0 0 3.4 1.4l.1-.1A2 2 0 0 1 19.6 4l-.1.1a2 2 0 0 0 1.4 3.4h.2a2 2 0 0 1 0 4h-.2a2 2 0 0 0-1.5 3.5Z"/></symbol>
   </svg>
 
   <div id="app" class="app-shell">
-    <section id="login-screen" class="login-screen">
-      <div class="login-orbit orbit-one"></div><div class="login-orbit orbit-two"></div>
-      <div class="login-copy">
-        <div class="brand-mark"><span class="brand-dot"></span>ReliefMatch</div>
-        <div class="eyebrow">Emergency coordination console</div>
-        <h1>Move the right help<br><em>before it is too late.</em></h1>
-        <p class="login-lede">A calm, explainable workspace for turning urgent needs into coordinated deliveries.</p>
-        <div class="signal-row"><span class="signal-pulse"></span><span>Live coordination network</span><span class="signal-sep"></span><span>Asia / Shanghai</span></div>
-      </div>
-      <div class="login-card">
-        <div class="card-kicker">SIGN IN TO YOUR CONSOLE</div>
-        <h2>Good to see you.</h2>
-        <p class="muted">Use a demo account to enter the coordination workspace.</p>
+    <main id="login-screen" class="login-screen">
+      <section class="login-card" aria-labelledby="login-heading">
+        <div class="brand-mark"><span class="brand-dot" aria-hidden="true"></span>ReliefMatch</div>
+        <h1 id="login-heading" data-i18n="signIn">Sign in</h1>
         <form id="login-form" novalidate>
-          <label class="field-label" for="username">Username</label>
-          <input class="text-input" id="username" name="username" autocomplete="username" placeholder="e.g. coordinator" required>
-          <div class="field-error" id="username-error"></div>
-          <label class="field-label" for="password">Password</label>
-          <div class="password-wrap"><input class="text-input" id="password" name="password" type="password" autocomplete="current-password" placeholder="Your demo password" required><button class="icon-button password-toggle" type="button" aria-label="Show password">◉</button></div>
-          <div class="field-error" id="password-error"></div>
-          <button class="primary-button full" id="login-button" type="submit"><span>Enter workspace</span><svg class="icon"><use href="#i-arrow"></use></svg></button>
+          <label class="field-label" for="username" data-i18n="username">Username</label>
+          <input class="text-input" id="username" name="username" autocomplete="username" required aria-describedby="username-error">
+          <div class="field-error" aria-live="polite" id="username-error"></div>
+          <label class="field-label" for="password" data-i18n="password">Password</label>
+          <div class="password-wrap"><input class="text-input" id="password" name="password" type="password" autocomplete="current-password" required aria-describedby="password-error"><button class="icon-button password-toggle" type="button" aria-label="Show password" data-i18n-aria-label="showPassword">◉</button></div>
+          <div class="field-error" aria-live="polite" id="password-error"></div>
+          <button class="primary-button full" id="login-button" type="submit"><span class="spinner" hidden aria-hidden="true"></span><span data-i18n="enterWorkspace">Enter workspace</span></button>
         </form>
-        <div class="demo-accounts"><div class="demo-title">Quick demo access</div><div class="demo-grid"><button type="button" data-demo-user="coordinator">Coordinator</button><button type="button" data-demo-user="site">Shelter lead</button><button type="button" data-demo-user="provider">Provider</button></div></div>
-        <p class="login-note"><span class="lock-dot">●</span> Sessions are private and expire after 30 minutes.</p>
-      </div>
-    </section>
-
+        <div class="demo-accounts"><h2 class="demo-title" id="demo-heading" data-i18n="demoAccess">Demo accounts</h2><div class="demo-grid" role="group" aria-labelledby="demo-heading"><button type="button" data-demo-user="coordinator" data-i18n="roleCoordinator">Coordinator</button><button type="button" data-demo-user="site" data-i18n="roleSite">Shelter lead</button><button type="button" data-demo-user="provider" data-i18n="roleProviderShort">Provider</button></div></div>
+      </section>
+    </main>
     <section id="workspace" class="workspace hidden">
       <aside class="sidebar">
-        <div class="sidebar-brand"><div class="brand-mark"><span class="brand-dot"></span>ReliefMatch</div><span class="version-chip">v1.0</span></div>
+        <div class="sidebar-brand"><div class="brand-mark"><span class="brand-dot"></span>ReliefMatch</div></div>
         <div class="sidebar-rule"></div>
-        <div class="sidebar-section-label">Workspace</div>
-        <nav id="main-nav" class="main-nav" aria-label="Main navigation"></nav>
+        <nav id="main-nav" class="main-nav" aria-label="Main navigation" data-i18n-aria-label="mainNavigation"></nav>
         <div class="sidebar-bottom">
-          <div class="network-card"><div class="network-icon"><svg class="icon"><use href="#i-spark"></use></svg></div><div><strong>Network healthy</strong><span>All services operational</span></div><span class="status-dot"></span></div>
-          <button class="user-chip" id="user-menu" type="button"><span class="avatar" id="user-avatar">LH</span><span class="user-meta"><strong id="user-name">Liu Hongming</strong><span id="user-role">Coordinator</span></span><span class="user-menu-dots">•••</span></button>
+          <button class="user-chip" id="user-menu" type="button" aria-haspopup="dialog"><span class="avatar" aria-hidden="true" id="user-avatar">LH</span><span class="user-meta"><strong id="user-name"></strong><span id="user-role"></span></span><span class="user-menu-dots" aria-hidden="true">•••</span></button>
         </div>
       </aside>
       <main class="main-content">
-        <header class="topbar"><button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation">☰</button><div class="breadcrumb"><span id="breadcrumb-root">Workspace</span><span>/</span><strong id="page-title">Overview</strong></div><div class="top-actions"><button class="top-icon" id="refresh-button" type="button" aria-label="Refresh data"><span>↻</span></button><button class="notification-button" id="notification-button" type="button" aria-label="Notifications"><svg class="icon"><use href="#i-bell"></use></svg><span class="notification-count">3</span></button><div class="top-date">MON, 15 DEC 2026 <span></span> 09:42 CST</div></div></header>
-        <div id="demo-banner" class="demo-banner hidden"><span class="demo-banner-dot"></span><span>Demo mode is on. Actions are previewed locally until the matching service endpoint is available.</span><button id="dismiss-demo" type="button" aria-label="Dismiss demo notice">×</button></div>
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation" aria-controls="main-nav" aria-expanded="false" data-i18n-aria-label="openNavigation"><span aria-hidden="true">☰</span></button>
+          <div class="top-actions">
+            <span id="demo-banner" class="demo-badge hidden" data-i18n="demoBadge">Demo: local data</span>
+            <button class="top-icon" id="refresh-button" type="button" aria-label="Refresh data" data-i18n-aria-label="refreshData"><span aria-hidden="true">↻</span></button>
+            <button class="notification-button" id="notification-button" type="button" aria-label="Notifications" data-i18n-aria-label="notifications"><svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg><span class="notification-count" aria-hidden="true"></span></button>
+          </div>
+        </header>
         <div id="page-content" class="page-content"></div>
       </main>
     </section>
-    <div id="toast-region" class="toast-region" aria-live="polite"></div>
-    <div id="modal-root"></div>
+    <div id="toast-region" class="toast-region" role="status"></div>
+    <dialog id="modal-root" class="modal-card" aria-labelledby="modal-heading"></dialog>
   </div>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

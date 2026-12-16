@@ -15,6 +15,10 @@ jobs:
           persist-credentials: false
       - name: Check deployment rules and rollback
         run: python3 -m unittest discover -s deploy/demo -v
+      - name: Check English and Chinese interface messages
+        run: |
+          node --check src/main/webapp/app.js
+          node --test scripts/check-i18n.mjs
       - name: Build, run unit tests and exercise the Compose stack
         run: ./scripts/integration.sh
         env:
