@@ -32,4 +32,5 @@
 - 首次推送触发的 [Actions 运行 49742515679](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49742515679) 已完成，部署规则测试通过，`Build, run unit tests and exercise the Compose stack` 步骤退出码为 1。公开日志归档接口要求仓库管理员权限，未能取得步骤完整日志。
 - 在 Windows 工作区先前执行过 Maven 构建，因此本地已有被忽略的 `target/`。GitHub 新检出工作区没有该目录。独立复现表明，`docker cp <container>:/etc/hosts <temp>/target/ROOT.war` 在父目录缺失时返回退出码 1 和 `directory .../target does not exist`。这与工作流仅在 `EXPORT_WAR=true` 时执行的 WAR 导出路径相符。
 - `scripts/integration.sh` 已在导出前执行 `mkdir -p target`。在一份 `git archive HEAD` 干净源码副本中，确认开始时 `target/` 不存在，再运行 `EXPORT_WAR=true ./scripts/integration.sh`。所有 API、JMS 和持久化检查通过，Compose 成功重建容器，WAR 复制到 `target/ROOT.war`，且文件非空。完整输出见 `2026-12-16-integration-export-clean-rerun.log`。
-- 本次更新生成时，修复提交和修复后 GitHub Actions 运行结果尚待完成。
+- WAR 导出修复提交为 `92b41b675dba7e3894dc53fdd04413e5eb8489ef6ebc11419f59b2325722c585`，变更快照见 `../commits/92b41b6.patch`。提交 `38b3d2cbe0ae378463ca224322886da1ea08023c0682c17d03522a8609ae3d40` 已推送并通过 `git ls-remote` 核验为远端 `master`。
+- 修复后的 [GitHub Actions 运行 49746278813](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49746278813) 全部通过。部署规则和回滚测试、Compose 构建及集成验证、WAR 制品保存、解压校验与自动部署步骤均为成功。
