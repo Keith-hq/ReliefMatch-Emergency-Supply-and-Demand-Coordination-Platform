@@ -1,0 +1,295 @@
+Using existing .env
+ Image reliefmatch-check-fa928adeecb8-app Building
+#1 [internal] load local bake definitions
+#1 reading from stdin 567B 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 829B 0.0s done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/maven:3.9.9-eclipse-temurin-21
+#3 DONE 0.1s
+
+#4 [internal] load metadata for quay.io/wildfly/wildfly:38.0.1.Final-jdk21
+#4 DONE 1.1s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 70B done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 DONE 0.0s
+
+#7 [stage-1 1/5] FROM quay.io/wildfly/wildfly:38.0.1.Final-jdk21@sha256:3f2afa191f445f2a844b8e11c3725371f8fcc94c4233acef1b64e0d716668fb1
+#7 resolve quay.io/wildfly/wildfly:38.0.1.Final-jdk21@sha256:3f2afa191f445f2a844b8e11c3725371f8fcc94c4233acef1b64e0d716668fb1 0.1s done
+#7 DONE 0.1s
+
+#8 [build 1/5] FROM docker.io/library/maven:3.9.9-eclipse-temurin-21@sha256:3a4ab3276a087bf276f79cae96b1af04f53731bec53fb2e651aca79e4b10211e
+#8 resolve docker.io/library/maven:3.9.9-eclipse-temurin-21@sha256:3a4ab3276a087bf276f79cae96b1af04f53731bec53fb2e651aca79e4b10211e 0.1s done
+#8 DONE 0.1s
+
+#6 [internal] load build context
+#6 transferring context: 1.84kB 0.0s done
+#6 DONE 0.0s
+
+#9 [stage-1 4/5] RUN /opt/jboss/wildfly/bin/jboss-cli.sh --file=/tmp/wildfly.cli &&     mkdir -p "/opt/jboss/wildfly/standalone/data/activemq" &&     rm -rf "/opt/jboss/wildfly/standalone/configuration/standalone_xml_history"
+#9 CACHED
+
+#10 [stage-1 3/5] COPY deploy/wildfly.cli /tmp/wildfly.cli
+#10 CACHED
+
+#11 [build 3/5] COPY pom.xml .
+#11 CACHED
+
+#12 [stage-1 2/5] COPY --from=build /build/target/driver/*.jar /tmp/postgresql.jar
+#12 CACHED
+
+#13 [build 2/5] WORKDIR /build
+#13 CACHED
+
+#14 [build 4/5] COPY src/ src/
+#14 CACHED
+
+#15 [build 5/5] RUN --mount=type=cache,target=/root/.m2/repository     --mount=type=secret,id=maven_settings,target=/root/.m2/settings.xml     mvn -B -ntp verify
+#15 CACHED
+
+#16 [stage-1 5/5] COPY --from=build --chown=jboss:root /build/target/ROOT.war /opt/jboss/wildfly/standalone/deployments/
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:65d99756c247ae652adc5db5f11116bf9c15bc64b6d0631f2b323b1369d4a4e9 0.0s done
+#17 exporting config sha256:ba818c8e1f0f37d78a3e99c42a0a2eced05868b2db2dd53ba024e4972759120e
+#17 exporting config sha256:ba818c8e1f0f37d78a3e99c42a0a2eced05868b2db2dd53ba024e4972759120e 0.1s done
+#17 exporting attestation manifest sha256:440b3f0bbd90f34eeb572a3416fa15f9d028a5199cf793aa75bcd15b71ba6592 0.0s done
+#17 exporting manifest list sha256:eced359ea6603afc37a871f9c3c2df5781c0213ea929de915bf9b02c08747bb3
+#17 exporting manifest list sha256:eced359ea6603afc37a871f9c3c2df5781c0213ea929de915bf9b02c08747bb3 0.0s done
+#17 naming to docker.io/library/reliefmatch-check-fa928adeecb8-app:latest done
+#17 unpacking to docker.io/library/reliefmatch-check-fa928adeecb8-app:latest
+#17 unpacking to docker.io/library/reliefmatch-check-fa928adeecb8-app:latest 8.4s done
+#17 DONE 8.7s
+
+#18 resolving provenance for metadata file
+#18 DONE 0.0s
+ Image reliefmatch-check-fa928adeecb8-app Built
+ Network reliefmatch-check-fa928adeecb8_default Creating
+ Network reliefmatch-check-fa928adeecb8_default Creating
+ Volume reliefmatch-check-fa928adeecb8_database Creating
+ Volume reliefmatch-check-fa928adeecb8_database Creating
+ Volume reliefmatch-check-fa928adeecb8_broker Creating
+ Volume reliefmatch-check-fa928adeecb8_broker Creating
+ Volume reliefmatch-check-fa928adeecb8_database Created
+ Volume reliefmatch-check-fa928adeecb8_database Created
+ Volume reliefmatch-check-fa928adeecb8_broker Created
+ Volume reliefmatch-check-fa928adeecb8_broker Created
+ Network reliefmatch-check-fa928adeecb8_default Created
+ Network reliefmatch-check-fa928adeecb8_default Created
+ Container reliefmatch-check-fa928adeecb8-db-1 Creating
+ Container reliefmatch-check-fa928adeecb8-db-1 Created
+ Container reliefmatch-check-fa928adeecb8-app-1 Creating
+ Container reliefmatch-check-fa928adeecb8-app-1 Created
+ Container reliefmatch-check-fa928adeecb8-db-1 Starting
+ Container reliefmatch-check-fa928adeecb8-db-1 Started
+ Container reliefmatch-check-fa928adeecb8-db-1 Waiting
+ Container reliefmatch-check-fa928adeecb8-db-1 Healthy
+ Container reliefmatch-check-fa928adeecb8-app-1 Starting
+ Container reliefmatch-check-fa928adeecb8-app-1 Started
+ Container reliefmatch-check-fa928adeecb8-app-1 Waiting
+ Container reliefmatch-check-fa928adeecb8-db-1 Waiting
+ Container reliefmatch-check-fa928adeecb8-db-1 Healthy
+ Container reliefmatch-check-fa928adeecb8-app-1 Healthy
+PASS health and generated OpenAPI contract
+PASS anonymous, invalid credentials and role restrictions
+PASS validation, ownership spoofing and unchanged inventory after rejection
+PASS organisation isolation, pagination, inclusive expiry, depleted and expired stock
+PASS four concurrent registrations and session invalidation
+bash: line 3: set: pipefail
+: invalid option name
+db-1   | The files belonging to this database system will be owned by user "postgres".
+db-1   | This user must also own the server process.
+app-1  | [0m[0m14:53:18,847 INFO  [org.wildfly.security] (Controller Boot Thread) ELY00001: WildFly Elytron version 2.7.0.Final
+app-1  | [0m[0m14:53:19,385 INFO  [org.jboss.as.repository] (ServerService Thread Pool -- 3) WFLYDR0001: Content added at location /opt/jboss/wildfly/standalone/data/content/c3/711f7ef1e5b5920ee2a1e4150185c487bb9d90/content
+db-1   |
+db-1   | The database cluster will be initialized with locale "en_US.utf8".
+db-1   | The default database encoding has accordingly been set to "UTF8".
+db-1   | The default text search configuration will be set to "english".
+db-1   |
+app-1  | [0m[0m14:53:19,416 INFO  [org.jboss.as.server] (Controller Boot Thread) WFLYSRV0039: Creating http management service using socket-binding (management-http)
+app-1  | [0m[0m14:53:19,428 INFO  [org.xnio] (MSC service thread 1-4) XNIO version 3.8.16.Final
+app-1  | [0m[0m14:53:19,436 INFO  [org.xnio.nio] (MSC service thread 1-4) XNIO NIO Implementation Version 3.8.16.Final
+db-1   | Data page checksums are disabled.
+db-1   |
+app-1  | [0m[0m14:53:19,467 INFO  [org.wildfly.extension.elytron.oidc._private] (ServerService Thread Pool -- 57) WFLYOIDC0001: Activating WildFly Elytron OIDC Subsystem
+app-1  | [0m[0m14:53:19,470 INFO  [org.wildfly.extension.health] (ServerService Thread Pool -- 58) WFLYHEALTH0001: Activating Base Health Subsystem
+app-1  | [0m[0m14:53:19,480 INFO  [org.jboss.as.clustering.infinispan] (ServerService Thread Pool -- 60) WFLYCLINF0001: Activating Infinispan subsystem.
+db-1   | fixing permissions on existing directory /var/lib/postgresql/data ... ok
+db-1   | creating subdirectories ... ok
+db-1   | selecting dynamic shared memory implementation ... posix
+db-1   | selecting default max_connections ... 100
+db-1   | selecting default shared_buffers ... 128MB
+db-1   | selecting default time zone ... Asia/Shanghai
+db-1   | creating configuration files ... ok
+app-1  | [0m[0m14:53:19,481 INFO  [org.wildfly.iiop.openjdk] (ServerService Thread Pool -- 59) WFLYIIOP0001: Activating IIOP Subsystem
+app-1  | [0m[0m14:53:19,487 INFO  [org.jboss.as.jaxrs] (ServerService Thread Pool -- 62) WFLYRS0016: RESTEasy version 6.2.14.Final
+app-1  | [0m[0m14:53:19,495 INFO  [org.wildfly.extension.microprofile.config.smallrye] (ServerService Thread Pool -- 71) WFLYCONF0001: Activating MicroProfile Config Subsystem
+app-1  | [0m[0m14:53:19,497 INFO  [org.wildfly.extension.io] (ServerService Thread Pool -- 61) WFLYIO001: Worker 'default' has auto-configured to 24 IO threads with 192 max task threads based on your 12 available processors
+app-1  | [0m[0m14:53:19,505 INFO  [org.wildfly.extension.microprofile.jwt.smallrye] (ServerService Thread Pool -- 72) WFLYJWT0001: Activating MicroProfile JWT Subsystem
+app-1  | [0m[0m14:53:19,508 INFO  [org.jboss.as.jsf] (ServerService Thread Pool -- 67) WFLYJSF0007: Activated the following Jakarta Server Faces Implementations: [main]
+app-1  | [0m[33m14:53:19,509 WARN  [org.jboss.as.txn] (ServerService Thread Pool -- 81) WFLYTX0013: The node-identifier attribute on the /subsystem=transactions is set to the default value. This is a danger for environments running multiple servers. Please make sure the attribute value is unique.
+app-1  | [0m[0m14:53:19,510 INFO  [org.jboss.as.naming] (ServerService Thread Pool -- 74) WFLYNAM0001: Activating Naming Subsystem
+app-1  | [0m[0m14:53:19,521 INFO  [org.jboss.as.connector] (MSC service thread 1-3) WFLYJCA0009: Starting Jakarta Connectors Subsystem (WildFly/IronJacamar 3.0.14.Final)
+app-1  | [0m[0m14:53:19,522 INFO  [org.jboss.remoting] (MSC service thread 1-5) JBoss Remoting version 5.0.31.Final
+app-1  | [0m[0m14:53:19,526 INFO  [org.wildfly.extension.metrics] (ServerService Thread Pool -- 70) WFLYMETRICS0001: Activating Base Metrics Subsystem
+app-1  | [0m[0m14:53:19,531 INFO  [org.jboss.as.server.deployment] (MSC service thread 1-2) WFLYSRV0027: Starting deployment of "ROOT.war" (runtime-name: "ROOT.war")
+app-1  | [0m[0m14:53:19,533 INFO  [org.jboss.as.connector.subsystems.datasources] (ServerService Thread Pool -- 48) WFLYJCA0004: Deploying JDBC-compliant driver class org.h2.Driver (version 2.2)
+db-1   | running bootstrap script ... ok
+db-1   | sh: line 0: locale: not found
+app-1  | [0m[0m14:53:19,536 INFO  [org.jboss.as.webservices] (ServerService Thread Pool -- 83) WFLYWS0002: Activating WebServices Extension
+app-1  | [0m[0m14:53:19,573 INFO  [org.jboss.as.connector.deployers.jdbc] (MSC service thread 1-7) WFLYJCA0018: Started Driver service with driver-name = h2
+app-1  | [0m[0m14:53:19,581 INFO  [org.jboss.as.naming] (MSC service thread 1-2) WFLYNAM0003: Starting Naming Service
+app-1  | [0m[0m14:53:19,584 INFO  [org.jboss.as.mail.extension] (MSC service thread 1-5) WFLYMAIL0001: Bound mail session [java:jboss/mail/Default]
+app-1  | [0m[0m14:53:19,591 INFO  [org.jboss.as.connector.subsystems.datasources] (ServerService Thread Pool -- 48) WFLYJCA0005: Deploying non-JDBC-compliant driver class org.postgresql.Driver (version 42.7)
+db-1   | 2026-12-16 14:53:10.397 CST [35] WARNING:  no usable system locales were found
+app-1  | [0m[0m14:53:19,597 INFO  [org.wildfly.extension.undertow] (MSC service thread 1-9) WFLYUT0003: Undertow 2.3.20.Final starting
+db-1   | performing post-bootstrap initialization ... ok
+app-1  | [0m[0m14:53:19,598 INFO  [org.jboss.as.connector.deployers.jdbc] (MSC service thread 1-9) WFLYJCA0018: Started Driver service with driver-name = postgresql
+app-1  | [0m[33m14:53:19,639 WARN  [org.wildfly.extension.elytron] (MSC service thread 1-4) WFLYELY00023: KeyStore file '/opt/jboss/wildfly/standalone/configuration/application.keystore' does not exist. Used blank.
+app-1  | [0m[33m14:53:19,663 WARN  [org.wildfly.extension.elytron] (MSC service thread 1-7) WFLYELY01084: KeyStore /opt/jboss/wildfly/standalone/configuration/application.keystore not found, it will be auto-generated on first use with a self-signed certificate for host localhost
+app-1  | [0m[0m14:53:19,679 INFO  [org.wildfly.extension.undertow] (ServerService Thread Pool -- 82) WFLYUT0014: Creating file handler for path '/opt/jboss/wildfly/welcome-content' with options [directory-listing: 'false', follow-symlink: 'false', case-sensitive: 'true', safe-symlink-paths: '[]']
+app-1  | [0m[0m14:53:19,691 INFO  [org.jboss.as.ejb3] (MSC service thread 1-6) WFLYEJB0482: Strict pool mdb-strict-max-pool is using a max instance size of 48 (per class), which is derived from the number of CPUs on this host.
+app-1  | [0m[0m14:53:19,692 INFO  [org.jboss.as.ejb3] (MSC service thread 1-9) WFLYEJB0481: Strict pool slsb-strict-max-pool is using a max instance size of 192 (per class), which is derived from thread worker pool sizing.
+app-1  | [0m[0m14:53:19,705 INFO  [org.wildfly.extension.undertow] (MSC service thread 1-5) WFLYUT0012: Started server default-server.
+db-1   | initdb: warning: enabling "trust" authentication for local connections
+db-1   | initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+db-1   | syncing data to disk ... ok
+app-1  | [0m[0m14:53:19,707 INFO  [org.wildfly.extension.undertow] (MSC service thread 1-5) Queuing requests.
+db-1   |
+db-1   |
+db-1   | Success. You can now start the database server using:
+db-1   |
+db-1   |     pg_ctl -D /var/lib/postgresql/data -l logfile start
+db-1   |
+db-1   | waiting for server to start....2026-12-16 14:53:11.902 CST [41] LOG:  starting PostgreSQL 16.16 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+db-1   | 2026-12-16 14:53:11.927 CST [41] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+db-1   | 2026-12-16 14:53:11.953 CST [44] LOG:  database system was shut down at 2026-12-16 14:53:10 CST
+db-1   | 2026-12-16 14:53:11.962 CST [41] LOG:  database system is ready to accept connections
+db-1   |  done
+db-1   | server started
+db-1   | CREATE DATABASE
+db-1   |
+db-1   |
+db-1   | /usr/local/bin/docker-entrypoint.sh: running /docker-entrypoint-initdb.d/01-reliefmatch.sql
+db-1   | BEGIN
+app-1  | [0m[0m14:53:19,721 INFO  [org.wildfly.extension.undertow] (MSC service thread 1-5) WFLYUT0018: Host default-host starting
+app-1  | [0m[0m14:53:19,804 INFO  [org.wildfly.extension.undertow] (MSC service thread 1-9) WFLYUT0006: Undertow HTTP listener default listening on 0.0.0.0:8080
+app-1  | [0m[0m14:53:19,837 INFO  [org.jboss.as.ejb3] (MSC service thread 1-6) WFLYEJB0493: Jakarta Enterprise Beans subsystem suspension complete
+db-1   | CREATE EXTENSION
+db-1   | CREATE ROLE
+app-1  | [0m[0m14:53:19,885 INFO  [org.wildfly.extension.undertow] (MSC service thread 1-9) WFLYUT0006: Undertow HTTPS listener https listening on 0.0.0.0:8443
+app-1  | [0m[0m14:53:19,923 INFO  [org.jboss.as.connector.subsystems.datasources] (MSC service thread 1-7) WFLYJCA0001: Bound data source [java:jboss/datasources/ExampleDS]
+app-1  | [0m[0m14:53:19,923 INFO  [org.jboss.as.connector.subsystems.datasources] (MSC service thread 1-4) WFLYJCA0001: Bound data source [java:/jdbc/ReliefMatchDS]
+app-1  | [0m[0m14:53:19,982 INFO  [org.wildfly.iiop.openjdk] (MSC service thread 1-2) WFLYIIOP0009: CORBA ORB Service started
+db-1   | CREATE TABLE
+db-1   | INSERT 0 4
+db-1   | CREATE TABLE
+db-1   | INSERT 0 4
+db-1   | CREATE TABLE
+db-1   | CREATE INDEX
+app-1  | [0m[0m14:53:20,029 INFO  [org.jboss.as.server.deployment.scanner] (MSC service thread 1-8) WFLYDS0013: Started FileSystemDeploymentService for directory /opt/jboss/wildfly/standalone/deployments
+db-1   | GRANT
+db-1   | GRANT
+app-1  | [0m[0m14:53:20,071 INFO  [org.wildfly.extension.messaging-activemq] (MSC service thread 1-7) WFLYMSGAMQ0075: AIO wasn't located on this platform, it will fall back to using pure Java NIO. Your platform is Linux, install LibAIO to enable the AIO journal and achieve optimal performance.
+db-1   | COMMIT
+app-1  | [0m[0m14:53:20,171 INFO  [org.jboss.ws.common.management] (MSC service thread 1-9) JBWS022052: Starting JBossWS 7.3.6.Final (Apache CXF 4.0.9.jbossorg-1)
+app-1  | [0m[0m14:53:20,271 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221000: Primary message broker is starting with configuration Broker Configuration (clustered=false,journalDirectory=/opt/jboss/wildfly/standalone/data/activemq/journal,bindingsDirectory=/opt/jboss/wildfly/standalone/data/activemq/bindings,largeMessagesDirectory=/opt/jboss/wildfly/standalone/data/activemq/largemessages,pagingDirectory=/opt/jboss/wildfly/standalone/data/activemq/paging)
+app-1  | [0m[0m14:53:20,324 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221013: Using NIO Journal
+db-1   |
+app-1  | [0m[0m14:53:20,472 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221043: Protocol module found: [artemis-server]. Adding protocol support for: CORE
+app-1  | [0m[0m14:53:20,473 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221043: Protocol module found: [artemis-amqp-protocol]. Adding protocol support for: AMQP
+app-1  | [0m[0m14:53:20,474 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221043: Protocol module found: [artemis-hornetq-protocol]. Adding protocol support for: HORNETQ
+app-1  | [0m[0m14:53:20,474 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221043: Protocol module found: [artemis-stomp-protocol]. Adding protocol support for: STOMP
+app-1  | [0m[0m14:53:20,541 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221034: Waiting indefinitely to obtain primary lock
+app-1  | [0m[0m14:53:20,541 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221035: Primary Server Obtained primary lock
+db-1   |
+app-1  | [0m[0m14:53:20,636 INFO  [org.jboss.as.jpa] (MSC service thread 1-9) WFLYJPA0002: Read persistence.xml for reliefmatch
+app-1  | [0m[0m14:53:20,756 INFO  [org.jipijapa] (MSC service thread 1-3) JIPIORMV6020260: Second level cache enabled for ROOT.war#reliefmatch
+app-1  | [0m[0m14:53:20,827 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221003: Deploying ANYCAST queue jms.queue.ExpiryQueue on address jms.queue.ExpiryQueue
+app-1  | [0m[0m14:53:20,881 INFO  [org.jboss.weld.deployer] (MSC service thread 1-2) WFLYWELD0003: Processing weld deployment ROOT.war
+app-1  | [0m[0m14:53:20,922 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221003: Deploying ANYCAST queue jms.queue.DLQ on address jms.queue.DLQ
+app-1  | [0m[0m14:53:20,926 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221003: Deploying ANYCAST queue jms.queue.AllocationEvents on address jms.queue.AllocationEvents
+app-1  | [0m[0m14:53:20,940 INFO  [org.wildfly.extension.messaging-activemq] (MSC service thread 1-3) WFLYMSGAMQ0016: Registered HTTP upgrade for activemq-remoting protocol handled by http-acceptor acceptor
+app-1  | [0m[0m14:53:20,941 INFO  [org.wildfly.extension.messaging-activemq] (MSC service thread 1-7) WFLYMSGAMQ0016: Registered HTTP upgrade for activemq-remoting protocol handled by http-acceptor-throughput acceptor
+app-1  | [0m[0m14:53:20,940 INFO  [org.wildfly.extension.messaging-activemq] (MSC service thread 1-4) WFLYMSGAMQ0016: Registered HTTP upgrade for activemq-remoting protocol handled by http-acceptor acceptor
+app-1  | [0m[0m14:53:20,940 INFO  [org.wildfly.extension.messaging-activemq] (MSC service thread 1-8) WFLYMSGAMQ0016: Registered HTTP upgrade for activemq-remoting protocol handled by http-acceptor-throughput acceptor
+app-1  | [0m[0m14:53:21,008 INFO  [org.hibernate.validator.internal.util.Version] (MSC service thread 1-2) HV000001: Hibernate Validator 8.0.3.Final
+db-1   | waiting for server to shut down....2026-12-16 14:53:13.030 CST [41] LOG:  received fast shutdown request
+db-1   | 2026-12-16 14:53:13.036 CST [41] LOG:  aborting any active transactions
+app-1  | [0m[0m14:53:21,346 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221007: Server is now active
+app-1  | [0m[0m14:53:21,347 INFO  [org.apache.activemq.artemis.core.server] (ServerService Thread Pool -- 85) AMQ221001: Apache ActiveMQ Artemis Message Broker version 2.42.0 [default, nodeID=6106cf96-f91d-11f1-8193-52b43767a682]
+db-1   | 2026-12-16 14:53:13.039 CST [41] LOG:  background worker "logical replication launcher" (PID 47) exited with exit code 1
+app-1  | [0m[33m14:53:21,352 WARN  [org.apache.activemq.artemis.jms.server] (ServerService Thread Pool -- 85) AMQ122005: Invalid "host" value "0.0.0.0" detected for "http-connector" connector. Switching to "422ba4716cf0". If this new address is incorrect please manually configure the connector to use the proper one.
+db-1   | 2026-12-16 14:53:13.039 CST [42] LOG:  shutting down
+app-1  | [0m[0m14:53:21,369 INFO  [org.wildfly.extension.messaging-activemq] (ServerService Thread Pool -- 85) WFLYMSGAMQ0002: Bound messaging object to jndi name java:jboss/exported/jms/RemoteConnectionFactory
+app-1  | [0m[0m14:53:21,390 INFO  [org.wildfly.extension.messaging-activemq] (ServerService Thread Pool -- 88) WFLYMSGAMQ0002: Bound messaging object to jndi name java:/ConnectionFactory
+db-1   | 2026-12-16 14:53:13.049 CST [42] LOG:  checkpoint starting: shutdown immediate
+app-1  | [0m[0m14:53:21,450 INFO  [org.jboss.as.connector.deployment] (MSC service thread 1-7) WFLYJCA0007: Registered connection factory java:/JmsXA
+app-1  | [0m[0m14:53:21,534 INFO  [org.apache.activemq.artemis.ra.ActiveMQRALogger] (MSC service thread 1-7) AMQ151007: Resource adaptor started
+app-1  | [0m[0m14:53:21,535 INFO  [org.jboss.as.connector.services.resourceadapters.ResourceAdapterActivatorService$ResourceAdapterActivator] (MSC service thread 1-7) IJ020002: Deployed: file://RaActivatoractivemq-ra
+app-1  | [0m[0m14:53:21,538 INFO  [org.jboss.as.connector.deployment] (MSC service thread 1-6) WFLYJCA0002: Bound Jakarta Connectors ConnectionFactory [java:/JmsXA]
+app-1  | [0m[0m14:53:21,539 INFO  [org.jboss.as.connector.deployment] (MSC service thread 1-5) WFLYJCA0118: Binding connection factory named java:/JmsXA to alias java:jboss/DefaultJMSConnectionFactory
+app-1  | [0m[0m14:53:21,553 INFO  [org.infinispan.CONTAINER] (ServerService Thread Pool -- 86) ISPN000556: Starting user marshaller 'org.wildfly.clustering.cache.infinispan.marshalling.UserMarshaller'
+app-1  | [0m[0m14:53:21,572 INFO  [org.jipijapa] (MSC service thread 1-8) JIPIORMV6020260: Second level cache enabled for ROOT.war#reliefmatch
+app-1  | [0m[0m14:53:21,672 INFO  [org.jboss.weld.Version] (MSC service thread 1-8) WELD-000900: 5.1.6 (Final)
+app-1  | [0m[0m14:53:22,058 INFO  [org.jboss.as.clustering.infinispan] (ServerService Thread Pool -- 86) Started hibernate cache container
+app-1  | [0m[0m14:53:22,072 INFO  [org.jboss.as.jpa] (ServerService Thread Pool -- 86) WFLYJPA0010: Starting Persistence Unit (phase 1 of 2) Service 'ROOT.war#reliefmatch'
+db-1   | 2026-12-16 14:53:13.493 CST [42] LOG:  checkpoint complete: wrote 970 buffers (5.9%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.026 s, sync=0.364 s, total=0.454 s; sync files=320, longest=0.307 s, average=0.002 s; distance=4481 kB, estimate=4481 kB; lsn=0/1969470, redo lsn=0/1969470
+db-1   | 2026-12-16 14:53:13.497 CST [41] LOG:  database system is shut down
+db-1   |  done
+db-1   | server stopped
+db-1   |
+db-1   | PostgreSQL init process complete; ready for start up.
+db-1   |
+db-1   | 2026-12-16 14:53:13.570 CST [1] LOG:  starting PostgreSQL 16.16 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+db-1   | 2026-12-16 14:53:13.571 CST [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+db-1   | 2026-12-16 14:53:13.573 CST [1] LOG:  listening on IPv6 address "::", port 5432
+db-1   | 2026-12-16 14:53:13.601 CST [1] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+db-1   | 2026-12-16 14:53:13.622 CST [65] LOG:  database system was shut down at 2026-12-16 14:53:13 CST
+app-1  | [0m[0m14:53:22,097 INFO  [org.hibernate.jpa.internal.util.LogHelper] (ServerService Thread Pool -- 86) HHH000204: Processing PersistenceUnitInfo [name: reliefmatch]
+app-1  | [0m[0m14:53:22,192 INFO  [org.hibernate.Version] (ServerService Thread Pool -- 86) HHH000412: Hibernate ORM core version 6.6.31.Final
+db-1   | 2026-12-16 14:53:13.635 CST [1] LOG:  database system is ready to accept connections
+app-1  | [0m[0m14:53:22,826 INFO  [org.hibernate.orm.connections.pooling] (ServerService Thread Pool -- 86) HHH10001005: Database info:
+app-1  | 	Database JDBC URL [Connecting through datasource 'org.jboss.as.connector.subsystems.datasources.WildFlyDataSource@e7d1232']
+app-1  | 	Database driver: undefined/unknown
+app-1  | 	Database version: 16.16
+app-1  | 	Autocommit mode: undefined/unknown
+app-1  | 	Isolation level: undefined/unknown
+app-1  | 	Minimum pool size: undefined/unknown
+app-1  | 	Maximum pool size: undefined/unknown
+app-1  | [0m[0m14:53:22,842 INFO  [org.hibernate.cache.internal.RegionFactoryInitiator] (ServerService Thread Pool -- 86) HHH000025: Second-level cache region factory [org.infinispan.hibernate.cache.v62.InfinispanRegionFactory]
+app-1  | [0m[0m14:53:22,995 INFO  [org.hibernate.envers.boot.internal.EnversServiceImpl] (ServerService Thread Pool -- 86) Envers integration enabled? : true
+app-1  | [0m[0m14:53:23,404 INFO  [org.jboss.as.jpa] (ServerService Thread Pool -- 86) WFLYJPA0010: Starting Persistence Unit (phase 2 of 2) Service 'ROOT.war#reliefmatch'
+app-1  | [0m[0m14:53:26,678 INFO  [org.jboss.resteasy.resteasy_jaxrs.i18n] (ServerService Thread Pool -- 89) RESTEASY002225: Deploying jakarta.ws.rs.core.Application: class org.reliefmatch.api.Api
+app-1  | [0m[0m14:53:26,697 INFO  [org.wildfly.extension.microprofile.openapi.smallrye] (MSC service thread 1-9) WFLYMPOAI0004: Registered MicroProfile OpenAPI endpoint '/openapi' for host 'default-host'
+app-1  | [0m[0m14:53:26,780 INFO  [org.wildfly.extension.undertow] (ServerService Thread Pool -- 89) WFLYUT0021: Registered web context: '/' for server 'default-server'
+app-1  | [0m[0m14:53:26,960 INFO  [org.jboss.as.server] (ServerService Thread Pool -- 49) WFLYSRV0010: Deployed "ROOT.war" (runtime-name : "ROOT.war")
+app-1  | [0m[0m14:53:27,038 INFO  [org.jboss.as.server] (Controller Boot Thread) WFLYSRV0212: Resuming server
+app-1  | [0m[0m14:53:27,054 INFO  [org.jboss.as] (Controller Boot Thread) WFLYSRV0060: Http management interface listening on http://127.0.0.1:9990/management
+app-1  | [0m[0m14:53:27,055 INFO  [org.jboss.as] (Controller Boot Thread) WFLYSRV0051: Admin console listening on http://127.0.0.1:9990
+app-1  | [0m[0m14:53:27,063 INFO  [org.jboss.as] (Controller Boot Thread) WFLYSRV0025: WildFly 38.0.1.Final (WildFly Core 30.0.0.Final) started in 9897ms - Started 489 of 679 services (354 services are lazy, passive or on-demand) - Server configuration file in use: standalone-full.xml - Minimum feature stability level: community
+ Container reliefmatch-check-fa928adeecb8-app-1 Stopping
+ Container reliefmatch-check-fa928adeecb8-app-1 Stopped
+ Container reliefmatch-check-fa928adeecb8-app-1 Removing
+ Container reliefmatch-check-fa928adeecb8-app-1 Removed
+ Container reliefmatch-check-fa928adeecb8-db-1 Stopping
+ Container reliefmatch-check-fa928adeecb8-db-1 Stopped
+ Container reliefmatch-check-fa928adeecb8-db-1 Removing
+ Container reliefmatch-check-fa928adeecb8-db-1 Removed
+ Volume reliefmatch-check-fa928adeecb8_database Removing
+ Network reliefmatch-check-fa928adeecb8_default Removing
+ Volume reliefmatch-check-fa928adeecb8_broker Removing
+ Volume reliefmatch-check-fa928adeecb8_database Removed
+ Volume reliefmatch-check-fa928adeecb8_broker Removed
+ Image reliefmatch-check-fa928adeecb8-app:latest Removing
+ Network reliefmatch-check-fa928adeecb8_default Removed
+ Image reliefmatch-check-fa928adeecb8-app:latest Removed

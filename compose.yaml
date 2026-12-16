@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: reliefmatch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.sh}
+      DB_PASSWORD: ${DB_PASSWORD:?Run scripts/setup.sh}
+      PROVIDER_PASSWORD: ${PROVIDER_PASSWORD:?Run scripts/setup.sh}
+      PARTNER_PASSWORD: ${PARTNER_PASSWORD:?Run scripts/setup.sh}
+      COORDINATOR_PASSWORD: ${COORDINATOR_PASSWORD:?Run scripts/setup.sh}
+      SITE_PASSWORD: ${SITE_PASSWORD:?Run scripts/setup.sh}
+      TZ: Asia/Shanghai
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./deploy/init.sql:/docker-entrypoint-initdb.d/01-reliefmatch.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "reliefmatch"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:?Run scripts/setup.sh}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${APP_PORT:-18080}:8080"
+    volumes:
+      - broker:/opt/jboss/wildfly/standalone/data/activemq
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 15s
+volumes:
+  database:
+  broker:
