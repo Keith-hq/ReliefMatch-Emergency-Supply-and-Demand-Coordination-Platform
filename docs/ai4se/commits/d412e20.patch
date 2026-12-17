@@ -1,0 +1,1253 @@
+diff --git a/AI4SE.md b/AI4SE.md
+index 33c5aa1..33cf6dc 100644
+--- a/AI4SE.md
++++ b/AI4SE.md
+@@ -261,0 +262,12 @@
++
++### 2026-12-18｜补齐正式契约、故障恢复与专项边界测试
++
++- **阶段**：实施、测试与评审、交付准备。
++- **目标**：黄奇要求补齐正式契约、故障恢复配套和专项边界测试。工作范围限定为当前 `reliefmatch/` 实现，保留尚未确认的分页、未知投递状态和租约续期决策。
++- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、PowerShell、Docker Desktop 4.99.0、Docker Engine 29.9.3、PostgreSQL Testcontainers 和 Artemis Testcontainers。
++- **关键交互**：代码审查确认现有 API 资源和 record 响应结构后，生成 OpenAPI 3.0.3 文件。恢复方案采用失败事件查询和显式确认的单事件重放脚本，不新增业务状态。边界审查发现推荐汇总使用 `int` 可能溢出，改为 `long`。Artemis 回滚测试首次使用匿名事务上下文并被 broker 拒绝，随后改为认证事务上下文并通过。Docker BuildKit helper 镜像因本机 HTTPS 连接失败，验证脚本增加可选 `-DockerBuildKit 0` 参数后用 classic builder 完整通过。
++- **AI 贡献与产出**：新增 [`reliefmatch/openapi.yaml`](reliefmatch/openapi.yaml)、[消息恢复运行手册](docs/第二阶段消息恢复运行手册.md)、`outbox-recovery.ps1`、统一 WebApplicationException 错误映射、OpenAPI 契约存在性测试、JMS 回滚重投测试、Outbox 失败事件重放测试和推荐边界测试。更新 API、推荐、消息和交接文档。
++- **团队决定及原因**：用户授权继续实施和验证。本次不引入死信、`DELIVERY_UNKNOWN`、自动租约续期或批量重放，避免在未确认业务状态和运维流程前扩大接口与数据库范围。人工重放要求事件标识和 `-Acknowledge`，并保留通知唯一键幂等。
++- **审查与验证**：`mvn -B clean test` 通过 12 项单元测试。`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 完整通过 12 项单元测试和 8 项集成测试，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis JMS 2 项、Outbox 3 项和 PostgreSQL 2 项。另在 Compose 中执行 `outbox-recovery.ps1 -ListFailed` 查询成功。首次 BuildKit 构建失败的原因是 Docker Desktop 无法连接 Docker Hub helper 镜像，classic builder 重试成功。
++- **证据与提交**：详细记录见 [契约与恢复验证记录](docs/ai4se/evidence/2026-12-18-contract-recovery-boundary.md) 和 [完整验证日志](docs/ai4se/evidence/2026-12-18-contract-recovery-boundary-verify.log)。本次提交号和变更快照待补充。
++- **待办**：团队确认正式契约的分页、过滤和版本策略，决定死信、未知投递、人工重放和租约续期方案。继续补充真实跨资源崩溃时序、压力和长时间稳定性测试，并建立 `reliefmatch/` 独立 CI。
+diff --git a/docs/ai4se/evidence/2026-12-18-contract-recovery-boundary-verify.log b/docs/ai4se/evidence/2026-12-18-contract-recovery-boundary-verify.log
+new file mode 100644
+index 0000000..932a7f7
+--- /dev/null
++++ b/docs/ai4se/evidence/2026-12-18-contract-recovery-boundary-verify.log
+@@ -0,0 +1,212 @@
++[INFO] Scanning for projects...
++[INFO]
++[INFO] --------------------< org.reliefmatch:reliefmatch >---------------------
++[INFO] Building ReliefMatch 1.0.0-SNAPSHOT
++[INFO]   from pom.xml
++[INFO] --------------------------------[ war ]---------------------------------
++[INFO]
++[INFO] --- clean:3.2.0:clean (default-clean) @ reliefmatch ---
++[INFO] Deleting C:\Users\34894\OneDrive\����\Java\reliefmatch\target
++[INFO]
++[INFO] --- resources:3.3.1:resources (default-resources) @ reliefmatch ---
++[INFO] Copying 4 resources from src\main\resources to target\classes
++[INFO]
++[INFO] --- compiler:3.13.0:compile (default-compile) @ reliefmatch ---
++[INFO] Recompiling the module because of changed source code.
++[INFO] Compiling 48 source files with javac [debug parameters release 21] to target\classes
++[INFO]
++[INFO] --- resources:3.3.1:testResources (default-testResources) @ reliefmatch ---
++[INFO] skip non existing resourceDirectory C:\Users\34894\OneDrive\����\Java\reliefmatch\src\test\resources
++[INFO]
++[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ reliefmatch ---
++[INFO] Recompiling the module because of changed dependency.
++[INFO] Compiling 7 source files with javac [debug parameters release 21] to target\test-classes
++[INFO]
++[INFO] --- surefire:3.5.2:test (default-test) @ reliefmatch ---
++[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
++[INFO]
++[INFO] -------------------------------------------------------
++[INFO]  T E S T S
++[INFO] -------------------------------------------------------
++[INFO] Running org.reliefmatch.api.OpenApiContractTest
++[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.095 s -- in org.reliefmatch.api.OpenApiContractTest
++[INFO] Running org.reliefmatch.recommendation.RecommendationEngineTest
++[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.177 s -- in org.reliefmatch.recommendation.RecommendationEngineTest
++[INFO] Running org.reliefmatch.security.PasswordsTest
++[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.759 s -- in org.reliefmatch.security.PasswordsTest
++[INFO]
++[INFO] Results:
++[INFO]
++[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0
++[INFO]
++[INFO]
++[INFO] --- dependency:3.8.1:copy (stage-postgresql-driver) @ reliefmatch ---
++[INFO] Configured Artifact: org.postgresql:postgresql:42.7.7:jar
++[INFO]
++[INFO] --- war:3.4.0:war (default-war) @ reliefmatch ---
++[INFO] Packaging webapp
++[INFO] Assembling webapp [reliefmatch] in [C:\Users\34894\OneDrive\����\Java\reliefmatch\target\reliefmatch]
++[INFO] Processing war project
++[INFO] Copying webapp resources [C:\Users\34894\OneDrive\����\Java\reliefmatch\src\main\webapp]
++[INFO] Building war: C:\Users\34894\OneDrive\����\Java\reliefmatch\target\reliefmatch.war
++[INFO] ------------------------------------------------------------------------
++[INFO] BUILD SUCCESS
++[INFO] ------------------------------------------------------------------------
++[INFO] Total time:  17.016 s
++[INFO] Finished at: 2026-12-18T00:51:37+08:00
++[INFO] ------------------------------------------------------------------------
++ Image reliefmatch-app Building
++ Image reliefmatch-app Building
++Sending build context to Docker daemon  524.4kB
++Sending build context to Docker daemon  1.573MB
++Sending build context to Docker daemon  2.637MB
++Sending build context to Docker daemon  3.686MB
++Sending build context to Docker daemon  3.725MB
++
++Step 1/12 : FROM quay.io/wildfly/wildfly:42.0.1.Final-jdk21
++ ---> c8f4f037adae
++Step 2/12 : USER root
++ ---> Using cache
++ ---> b61895a95df5
++Step 3/12 : RUN mkdir -p /opt/jboss/wildfly/modules/org/postgresql/main
++ ---> Using cache
++ ---> 70f31ffb7253
++Step 4/12 : COPY target/driver/postgresql.jar /opt/jboss/wildfly/modules/org/postgresql/main/postgresql.jar
++ ---> Using cache
++ ---> 78183ceb4111
++Step 5/12 : COPY docker/postgresql-module.xml /opt/jboss/wildfly/modules/org/postgresql/main/module.xml
++ ---> Using cache
++ ---> ff9dfe67018a
++Step 6/12 : COPY docker/configure-wildfly.cli /opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli
++ ---> Using cache
++ ---> 4f2970591aa9
++Step 7/12 : COPY --chown=jboss:jboss target/reliefmatch.war /opt/jboss/wildfly/standalone/deployments/reliefmatch.war
++ ---> f4f3a27aa106
++Step 8/12 : RUN /opt/jboss/wildfly/bin/jboss-cli.sh --file=/opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli && chown -R jboss:jboss /opt/jboss/wildfly/standalone
++ ---> Running in ccdf51885832
++{"outcome" => "success"}
++{"outcome" => "success"}
++{"outcome" => "success"}
++{"outcome" => "success"}
++ ---> Removed intermediate container ccdf51885832
++ ---> 022c6d4d2a2a
++Step 9/12 : USER jboss
++ ---> Running in 3d8470cfc552
++ ---> Removed intermediate container 3d8470cfc552
++ ---> 0a8144c6d233
++Step 10/12 : EXPOSE 8080
++ ---> Running in ca37031e0aac
++ ---> Removed intermediate container ca37031e0aac
++ ---> 150955f7819e
++Step 11/12 : CMD ["/opt/jboss/wildfly/bin/standalone.sh", "-c", "standalone-full.xml", "-b", "0.0.0.0"]
++ ---> Running in 9cfe4d261504
++ ---> Removed intermediate container 9cfe4d261504
++ ---> 5a50beb03aff
++Step 12/12 : LABEL com.docker.compose.image.builder=classic
++ ---> Running in 4549ef0cee3a
++ ---> Removed intermediate container 4549ef0cee3a
++ ---> fd4590050d43
++Successfully built fd4590050d43
++Successfully tagged reliefmatch-app:latest
++ Image reliefmatch-app Built
++ Image reliefmatch-app Built
++ Container reliefmatch-postgres-1 Running
++ Container reliefmatch-app-1 Recreate
++ Container reliefmatch-app-1 Recreated
++ Container reliefmatch-postgres-1 Waiting
++ Container reliefmatch-postgres-1 Healthy
++ Container reliefmatch-app-1 Starting
++ Container reliefmatch-app-1 Started
++ Container reliefmatch-app-1 Waiting
++ Container reliefmatch-postgres-1 Waiting
++ Container reliefmatch-postgres-1 Healthy
++ Container reliefmatch-app-1 Healthy
++[INFO] Scanning for projects...
++[INFO]
++[INFO] --------------------< org.reliefmatch:reliefmatch >---------------------
++[INFO] Building ReliefMatch 1.0.0-SNAPSHOT
++[INFO]   from pom.xml
++[INFO] --------------------------------[ war ]---------------------------------
++[INFO]
++[INFO] --- resources:3.3.1:resources (default-resources) @ reliefmatch ---
++[INFO] Copying 4 resources from src\main\resources to target\classes
++[INFO]
++[INFO] --- compiler:3.13.0:compile (default-compile) @ reliefmatch ---
++[INFO] Nothing to compile - all classes are up to date.
++[INFO]
++[INFO] --- resources:3.3.1:testResources (default-testResources) @ reliefmatch ---
++[INFO] skip non existing resourceDirectory C:\Users\34894\OneDrive\����\Java\reliefmatch\src\test\resources
++[INFO]
++[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ reliefmatch ---
++[INFO] Nothing to compile - all classes are up to date.
++[INFO]
++[INFO] --- surefire:3.5.2:test (default-test) @ reliefmatch ---
++[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
++[INFO]
++[INFO] -------------------------------------------------------
++[INFO]  T E S T S
++[INFO] -------------------------------------------------------
++[INFO] Running org.reliefmatch.api.OpenApiContractTest
++[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.085 s -- in org.reliefmatch.api.OpenApiContractTest
++[INFO] Running org.reliefmatch.recommendation.RecommendationEngineTest
++[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.163 s -- in org.reliefmatch.recommendation.RecommendationEngineTest
++[INFO] Running org.reliefmatch.security.PasswordsTest
++[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.904 s -- in org.reliefmatch.security.PasswordsTest
++[INFO]
++[INFO] Results:
++[INFO]
++[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0
++[INFO]
++[INFO]
++[INFO] --- dependency:3.8.1:copy (stage-postgresql-driver) @ reliefmatch ---
++[INFO] Configured Artifact: org.postgresql:postgresql:42.7.7:jar
++[INFO] org.postgresql:postgresql:42.7.7:jar already exists in C:\Users\34894\OneDrive\����\Java\reliefmatch\target\driver
++[INFO]
++[INFO] --- war:3.4.0:war (default-war) @ reliefmatch ---
++[INFO] Packaging webapp
++[INFO] Assembling webapp [reliefmatch] in [C:\Users\34894\OneDrive\����\Java\reliefmatch\target\reliefmatch]
++[INFO] Processing war project
++[INFO] Copying webapp resources [C:\Users\34894\OneDrive\����\Java\reliefmatch\src\main\webapp]
++[INFO] Building war: C:\Users\34894\OneDrive\����\Java\reliefmatch\target\reliefmatch.war
++[INFO]
++[INFO] --- failsafe:3.5.2:integration-test (default) @ reliefmatch ---
++[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
++[INFO]
++[INFO] -------------------------------------------------------
++[INFO]  T E S T S
++[INFO] -------------------------------------------------------
++[INFO] Running org.reliefmatch.api.ApplicationEndToEndIT
++[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.56 s -- in org.reliefmatch.api.ApplicationEndToEndIT
++SLF4J(W): No SLF4J providers were found.
++SLF4J(W): Defaulting to no-operation (NOP) logger implementation
++SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
++[INFO] Running org.reliefmatch.messaging.ArtemisJmsIT
++[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 13.41 s -- in org.reliefmatch.messaging.ArtemisJmsIT
++[INFO] Running org.reliefmatch.messaging.OutboxDispatcherIT
++[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.281 s -- in org.reliefmatch.messaging.OutboxDispatcherIT
++[INFO] Running org.reliefmatch.persistence.PostgresSchemaIT
++[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.260 s -- in org.reliefmatch.persistence.PostgresSchemaIT
++[INFO]
++[INFO] Results:
++[INFO]
++[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
++[INFO]
++[INFO]
++[INFO] --- failsafe:3.5.2:verify (default) @ reliefmatch ---
++[INFO] ------------------------------------------------------------------------
++[INFO] BUILD SUCCESS
++[INFO] ------------------------------------------------------------------------
++[INFO] Total time:  48.645 s
++[INFO] Finished at: 2026-12-18T00:53:12+08:00
++[INFO] ------------------------------------------------------------------------
++Build, unit tests, and all integration tests passed.
++ Container reliefmatch-app-1 Stopping
++ Container reliefmatch-app-1 Stopped
++ Container reliefmatch-app-1 Removing
++ Container reliefmatch-app-1 Removed
++ Container reliefmatch-postgres-1 Stopping
++ Container reliefmatch-postgres-1 Stopped
++ Container reliefmatch-postgres-1 Removing
++ Container reliefmatch-postgres-1 Removed
++ Network reliefmatch_default Removing
++ Network reliefmatch_default Removed
+diff --git a/docs/ai4se/evidence/2026-12-18-contract-recovery-boundary.md b/docs/ai4se/evidence/2026-12-18-contract-recovery-boundary.md
+new file mode 100644
+index 0000000..2da7ce9
+--- /dev/null
++++ b/docs/ai4se/evidence/2026-12-18-contract-recovery-boundary.md
+@@ -0,0 +1,31 @@
++# 正式契约、故障恢复与专项边界测试记录
++
++日期：2026-12-18
++
++## 正式契约
++
++新增 `reliefmatch/openapi.yaml`，版本为 OpenAPI 3.0.3，覆盖健康检查、认证、需求、物资、推荐、分配和通知资源。契约记录当前 bearer session、统一错误体、角色范围、状态枚举、当前列表行为和通知最多 200 条的限制。新增 `OpenApiContractTest` 检查契约文件存在并包含全部实现资源和共享认证错误定义。
++
++契约按当前实现定稿。分页、过滤、真实身份认证、未知投递状态和后续兼容版本仍需团队确认。
++
++## 故障恢复配套
++
++新增 `reliefmatch/scripts/outbox-recovery.ps1` 和 [消息恢复运行手册](../第二阶段消息恢复运行手册.md)。脚本支持列出 `FAILED` 事件，并要求 `-Acknowledge` 后才允许按事件标识重放单个失败事件。重放将状态改为 `PENDING`，清除租约并重置尝试次数。脚本不会修改分配、库存或通知数据。
++
++新增 Outbox 集成测试验证失败事件重放 SQL，并在本地 Compose PostgreSQL 中执行了 `-ListFailed` 查询。现有 owner fencing、通知唯一约束和至少一次投递限制保留。死信、未知投递状态、自动告警和批量重放没有被未经确认地加入。
++
++## 专项边界测试
++
++- 推荐单元测试从 6 项增加到 10 项，新增到期日 0/49/50/51 天边界、距离 0/10/11 边界、超大整数汇总和重复标识/冲突对称距离输入。
++- 推荐汇总数量改用 `long`，避免多个最大整数需求汇总时发生 `int` 溢出。
++- Artemis 集成测试新增事务回滚后持久消息重投，并验证 `JMSRedelivered`。
++- Outbox 集成测试从 2 项增加到 3 项，覆盖失败事件显式重放。
++- 新增 WebApplicationException 错误映射，使 readiness 失败保持统一 JSON 错误体。
++
++## 验证过程
++
++第一次完整脚本运行在 Docker Desktop 拉取 `moby/buildkit:buildx-stable-1` 时因 HTTPS 连接失败而停止。随后使用 Docker classic builder 重试，新增参数为 `verify.ps1 -DockerBuildKit 0`。最终干净构建、Compose readiness 和完整 Maven 验证成功。
++
++最终结果为 12 项单元测试和 8 项集成测试全部通过，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis JMS 2 项、Outbox 3 项和 PostgreSQL 2 项。完整日志见 [contract-recovery-boundary-verify.log](2026-12-18-contract-recovery-boundary-verify.log)。
++
++本轮没有运行真实慢发送者与 JMS/数据库跨资源进程崩溃时序测试，也没有实现死信、未知投递状态或自动租约续期。这些仍属于团队后续决策和专项环境测试范围。
+diff --git "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\344\270\232\345\212\241\346\216\245\345\217\243\350\215\211\346\241\210.md" "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\344\270\232\345\212\241\346\216\245\345\217\243\350\215\211\346\241\210.md"
+index 0489605..a0e29b9 100644
+--- "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\344\270\232\345\212\241\346\216\245\345\217\243\350\215\211\346\241\210.md"
++++ "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\344\270\232\345\212\241\346\216\245\345\217\243\350\215\211\346\241\210.md"
+@@ -3 +3 @@
+-> 本文是三位成员已审核通过的接口设计草案，供黄奇、刘鸿铭与李胤龙实现和对接。本文描述的业务接口已在 `reliefmatch/` 中实现并通过本地 PostgreSQL、JMS 与端到端集成测试。本文仍是设计草案，字段、认证机制、分页规则及响应结构尚未汇总为正式 OpenAPI 契约。根目录另有一个独立的演示 WAR 项目，其 API 与本文所述第二阶段应用不是同一个应用。本文补充 [项目指导方案](../项目指导方案.md) v1.3，不替代后续 OpenAPI。
++> 本文是三位成员已审核通过的接口设计草案，供黄奇、刘鸿铭与李胤龙实现和对接。本文描述的业务接口已在 `reliefmatch/` 中实现并通过本地 PostgreSQL、JMS 与端到端集成测试。当前实现契约见 [`reliefmatch/openapi.yaml`](../reliefmatch/openapi.yaml)。分页、过滤、未知投递状态和后续版本策略仍需团队确认。根目录另有一个独立的演示 WAR 项目，其 API 与本文所述第二阶段应用不是同一个应用。本文补充 [项目指导方案](../项目指导方案.md) v1.3。
+@@ -100 +100 @@
+-- `reliefmatch/` 当前没有正式 OpenAPI 文件。将实现整理成正式契约并确认字段、日期时钟、分页和认证方案仍待接口负责人及团队完成。本文示例是设计约定，正式契约完成前应以实际实现和测试结果核对具体请求与响应。
++- `reliefmatch/openapi.yaml` 已记录当前实现的正式请求、响应、错误和认证契约。该契约明确当前列表限制和通知最多 200 条的行为。接口负责人及团队仍需确认分页、过滤、日期时钟、真实身份认证和兼容版本策略。本文示例是业务设计约定，具体请求与响应以契约和测试结果核对。
+diff --git "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\216\250\350\215\220\347\256\227\346\263\225\350\256\276\350\256\241.md" "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\216\250\350\215\220\347\256\227\346\263\225\350\256\276\350\256\241.md"
+index b06d4d6..e3f45ee 100644
+--- "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\216\250\350\215\220\347\256\227\346\263\225\350\256\276\350\256\241.md"
++++ "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\216\250\350\215\220\347\256\227\346\263\225\350\256\276\350\256\241.md"
+@@ -3 +3 @@
+-> 状态：三位成员已审核通过的设计草案，尚未实现或运行验证。依据 [项目指导方案 v1.3](../项目指导方案.md) 和 [第一阶段需求与验收](../第一阶段需求与验收.md)。下述数值表示、快照读取、显示精度与结果组织方式是已审核的实现细化方案，实施时如有调整需记录原因。
++> 状态：三位成员已审核通过的设计草案。推荐源码已实现，使用一次业务日期和 PostgreSQL `REPEATABLE READ` 快照，推荐单元测试及端到端流程已经运行。临期、距离、超大数量和输入唯一性边界测试见 `reliefmatch/src/test/java/org/reliefmatch/recommendation/RecommendationEngineTest.java`。依据 [项目指导方案 v1.3](../项目指导方案.md) 和 [第一阶段需求与验收](../第一阶段需求与验收.md)。下述数值表示、快照读取、显示精度与结果组织方式是已审核的实现细化方案，实施调整已记录在 AI4SE。
+diff --git "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\266\210\346\201\257\344\270\216\351\200\232\347\237\245\350\256\276\350\256\241.md" "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\266\210\346\201\257\344\270\216\351\200\232\347\237\245\350\256\276\350\256\241.md"
+index 88dd5f7..d61ea16 100644
+--- "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\266\210\346\201\257\344\270\216\351\200\232\347\237\245\350\256\276\350\256\241.md"
++++ "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\266\210\346\201\257\344\270\216\351\200\232\347\237\245\350\256\276\350\256\241.md"
+@@ -3 +3 @@
+-> 状态：三位成员已审核通过的设计稿，供实现和集成使用。依据[项目指导方案 v1.3](../项目指导方案.md) F08 及第 5.3 节。代码、部署、自动化测试和真实环境验证均尚未完成。
++> 状态：三位成员已审核通过的设计稿，供实现和集成使用。Outbox、JMS、通知幂等和租约 fencing 已在 `reliefmatch/` 实现，并通过本地 Compose 和 Testcontainers 验证。失败事件查询与人工单事件重放见 [消息恢复运行手册](第二阶段消息恢复运行手册.md)。死信、未知投递状态、监控告警和自动恢复仍待团队决定。依据[项目指导方案 v1.3](../项目指导方案.md) F08 及第 5.3 节。
+diff --git "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\266\210\346\201\257\346\201\242\345\244\215\350\277\220\350\241\214\346\211\213\345\206\214.md" "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\266\210\346\201\257\346\201\242\345\244\215\350\277\220\350\241\214\346\211\213\345\206\214.md"
+new file mode 100644
+index 0000000..2fb92f8
+--- /dev/null
++++ "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\346\266\210\346\201\257\346\201\242\345\244\215\350\277\220\350\241\214\346\211\213\345\206\214.md"
+@@ -0,0 +1,30 @@
++# 第二阶段消息恢复运行手册
++
++本手册适用于 `reliefmatch/` 的本地或受控运维环境。Outbox 采用至少一次投递。JMS 已经发送但数据库状态更新失败时，事件可能再次发送。通知表的 `(event_id, recipient_id)` 唯一约束和消费者的 `ON CONFLICT DO NOTHING` 防止同一接收人的通知重复写入。
++
++## 查看失败事件
++
++先确认 Compose 中的 PostgreSQL 服务已经启动，然后在 `reliefmatch/` 目录执行：
++
++```powershell
++.\scripts\outbox-recovery.ps1 -ListFailed
++```
++
++输出只包含事件标识、事件类型、分配标识、尝试次数和时间字段，不输出通知载荷。
++
++## 重放单个失败事件
++
++人工核对分配和通知状态后，使用明确的事件标识重放：
++
++```powershell
++.\scripts\outbox-recovery.ps1 -EventId <event-id> -Acknowledge
++```
++
++脚本只接受当前状态为 `FAILED` 的事件。重放会将状态改为 `PENDING`，清除租约并将尝试次数重置为零，然后由调度器按正常流程发送。事件标识和通知唯一约束保持不变。
++
++## 边界和限制
++
++- `FAILED` 表示重试次数耗尽且应用没有确认状态更新成功，不能证明 broker 没有收到消息。
++- 慢发送者可能在事件被重放后完成旧发送。fencing 条件阻止旧 worker 写回数据库，消费者幂等约束吸收重复通知。
++- 脚本不会修改分配、库存或通知记录，也不会自动判断业务是否应该重放。
++- 未经人工核对不得批量重置失败事件。死信队列、未知投递状态和自动告警仍待团队决定。
+diff --git "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md" "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
+index 1514432..b44adbd 100644
+--- "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
++++ "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
+@@ -3 +3 @@
+-> 状态：三位成员已审核通过设计草案。首版应用实现提交为 `3355d8ef50f5c2e5af3fb083ecc90d7a5cde2b75fa5e7a76818f2183263a4dea`，后续运行问题修复提交为 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`。2026-12-15 的构建、7 项单元测试和应用端到端测试通过；当日 3 项独立 Testcontainers 测试因 Docker 探测失败而跳过。2026-12-16 将 Testcontainers 升级到 1.21.4 后，Artemis 1 项和 PostgreSQL 2 项独立集成测试均通过。Docker Compose 集成流程也已完成 HTTP、JMS 与重启持久化验证。2026-12-17 修复 Outbox 最终租约过期后无法结束的问题，7 项单元测试与 5 项集成测试全部通过，零跳过。诊断与验证见 [Testcontainers 兼容性记录](ai4se/evidence/2026-12-16-testcontainers-compatibility.md)、[Outbox 恢复验证记录](ai4se/evidence/2026-12-17-outbox-recovery.md) 和其他 AI4SE 验证日志。当前仓库默认分支为 `master`，远端同步状态见根目录 AI4SE 记录。以 [项目指导方案 v1.3](../项目指导方案.md) 和 [三人任务分工](../三人任务分工.md) 为依据。
++> 状态：三位成员已审核通过设计草案。首版应用实现提交为 `3355d8ef50f5c2e5af3fb083ecc90d7a5cde2b75fa5e7a76818f2183263a4dea`，后续运行问题修复提交为 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`。2026-12-15 的构建、7 项单元测试和应用端到端测试通过；当日 3 项独立 Testcontainers 测试因 Docker 探测失败而跳过。2026-12-16 将 Testcontainers 升级到 1.21.4 后，Artemis 1 项和 PostgreSQL 2 项独立集成测试均通过。Docker Compose 集成流程也已完成 HTTP、JMS 与重启持久化验证。2026-12-17 修复 Outbox 最终租约过期后无法结束的问题并补充 owner fencing。2026-12-18 新增正式 OpenAPI 契约、失败事件人工重放运行手册、JMS 回滚重投和推荐边界测试。`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 最终完成干净构建，12 项单元测试和 8 项集成测试全部通过，零跳过。诊断与验证见 [Testcontainers 兼容性记录](ai4se/evidence/2026-12-16-testcontainers-compatibility.md)、[Outbox 恢复验证记录](ai4se/evidence/2026-12-17-outbox-recovery.md)、[契约与恢复验证记录](ai4se/evidence/2026-12-18-contract-recovery-boundary.md) 和其他 AI4SE 验证日志。当前仓库默认分支为 `master`，远端同步状态见根目录 AI4SE 记录。以 [项目指导方案 v1.3](../项目指导方案.md) 和 [三人任务分工](../三人任务分工.md) 为依据。
+@@ -45 +45 @@ AI 对业务服务、访问范围、认证、分配幂等与状态转换、推
+-2026-12-17 审查发现，若 Outbox 发送进程在第 8 次尝试期间退出，记录会以已耗尽次数留在 `SENDING`，而现有认领查询不会再取回。`OutboxDispatcher` 现会在认领事务中将已耗尽且租约过期或缺失的记录转为 `FAILED` 并清理租约。新增 PostgreSQL Testcontainers 用例验证此状态转换，并确认有效的第 8 次租约及仍可重试的第 7 次过期租约保持不变。随后补充 owner fencing 和有效租约检查，过期或旧 owner 的迟到状态更新不会覆盖记录。按验证脚本启动 Compose 后执行完整 Maven 验证，7 项单元测试和 6 项集成测试全部通过，零失败、零错误、零跳过。详见 [Outbox 恢复验证记录](ai4se/evidence/2026-12-17-outbox-recovery.md) 和 [慢发送者 fencing 验证记录](ai4se/evidence/2026-12-17-lease-fencing.md)。租约超时只表示已过期，不能证明旧发送进程已停止。JMS 消息可能重复投递，消费者依靠 `notification(event_id, recipient_id)` 唯一约束和冲突忽略保持通知写入幂等，但不会自动修正晚到投递对应的 Outbox 状态。租约续期只能降低误回收概率，不能消除跨 JMS 与数据库的崩溃窗口，本次暂不引入续租线程或新的业务状态。
++2026-12-17 审查发现，若 Outbox 发送进程在第 8 次尝试期间退出，记录会以已耗尽次数留在 `SENDING`，而现有认领查询不会再取回。`OutboxDispatcher` 现会在认领事务中将已耗尽且租约过期或缺失的记录转为 `FAILED` 并清理租约。新增 PostgreSQL Testcontainers 用例验证此状态转换，并确认有效的第 8 次租约及仍可重试的第 7 次过期租约保持不变。随后补充 owner fencing 和有效租约检查，过期或旧 owner 的迟到状态更新不会覆盖记录。2026-12-18 又加入失败事件显式重放 SQL 测试和运维脚本。按 `reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 启动 Compose 后执行完整 Maven 验证，12 项单元测试和 8 项集成测试全部通过，零失败、零错误、零跳过。详见 [Outbox 恢复验证记录](ai4se/evidence/2026-12-17-outbox-recovery.md)、[慢发送者 fencing 验证记录](ai4se/evidence/2026-12-17-lease-fencing.md) 和 [契约与恢复验证记录](ai4se/evidence/2026-12-18-contract-recovery-boundary.md)。租约超时只表示已过期，不能证明旧发送进程已停止。JMS 消息可能重复投递，消费者依靠 `notification(event_id, recipient_id)` 唯一约束和冲突忽略保持通知写入幂等，但不会自动修正晚到投递对应的 Outbox 状态。租约续期只能降低误回收概率，不能消除跨 JMS 与数据库的崩溃窗口，本次暂不引入续租线程或新的业务状态。
+diff --git a/reliefmatch/README.md b/reliefmatch/README.md
+index 44ae7a7..40f48ee 100644
+--- a/reliefmatch/README.md
++++ b/reliefmatch/README.md
+@@ -50 +50,3 @@ Run `mvn test` for unit tests. This compiles the application and runs the pure r
+-Integration results require a working Docker daemon and are not inferred from a successful compile or unit test run. Testcontainers uses isolated disposable PostgreSQL and Artemis containers. End-to-end tests target the Compose application and use unique data per run.
++Integration results require a working Docker daemon and are not inferred from a successful compile or unit test run. Testcontainers uses isolated disposable PostgreSQL and Artemis containers. End-to-end tests target the Compose application and use unique data per run. If Docker Desktop cannot pull the BuildKit helper image, run `./scripts/verify.ps1 -DockerBuildKit 0` in PowerShell to use the Docker classic builder for the local image build.
++
++For a controlled failed-event review, run `scripts/outbox-recovery.ps1 -ListFailed` from this directory. After checking the allocation and notification state, replay one event with `scripts/outbox-recovery.ps1 -EventId <event-id> -Acknowledge`. The script preserves the event ID and notification idempotency key. See the [message recovery runbook](../docs/第二阶段消息恢复运行手册.md).
+diff --git a/reliefmatch/openapi.yaml b/reliefmatch/openapi.yaml
+new file mode 100644
+index 0000000..f43b47c
+--- /dev/null
++++ b/reliefmatch/openapi.yaml
+@@ -0,0 +1,593 @@
++openapi: 3.0.3
++info:
++  title: ReliefMatch second phase API
++  version: 1.0.0
++  description: >-
++    Formal contract for the reliefmatch WAR application. The current implementation
++    uses bearer sessions and returns JSON. List endpoints currently return the
++    complete permitted result set, except notifications which return at most 200
++    records. Pagination and filtering are reserved for a future compatible version.
++servers:
++  - url: http://localhost:8080/reliefmatch
++    description: Local Docker Compose server
++tags:
++  - name: Health
++  - name: Authentication
++  - name: Demands
++  - name: Supplies
++  - name: Recommendations
++  - name: Allocations
++  - name: Notifications
++paths:
++  /api/health/live:
++    get:
++      tags: [Health]
++      security: []
++      responses:
++        '200':
++          description: Process is alive
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Health'
++  /api/health/ready:
++    get:
++      tags: [Health]
++      security: []
++      responses:
++        '200':
++          description: PostgreSQL is reachable
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Health'
++        '503':
++          $ref: '#/components/responses/ServiceUnavailable'
++  /api/auth/login:
++    post:
++      tags: [Authentication]
++      security: []
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/LoginRequest'
++      responses:
++        '200':
++          description: Session created
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/LoginResponse'
++        '400':
++          $ref: '#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++  /api/auth/logout:
++    post:
++      tags: [Authentication]
++      responses:
++        '204':
++          description: Session revoked
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++  /api/auth/me:
++    get:
++      tags: [Authentication]
++      responses:
++        '200':
++          description: Current authenticated user
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/UserView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++  /api/demands:
++    get:
++      tags: [Demands]
++      summary: List demands visible to the current role
++      responses:
++        '200':
++          description: Ordered permitted demands
++          content:
++            application/json:
++              schema:
++                type: array
++                items:
++                  $ref: '#/components/schemas/DemandView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++    post:
++      tags: [Demands]
++      summary: Create a demand for a shelter organization
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/DemandInput'
++      responses:
++        '201':
++          description: Demand created
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/DemandView'
++        '400':
++          $ref: '#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '#/components/responses/Forbidden'
++  /api/demands/{id}:
++    get:
++      tags: [Demands]
++      parameters:
++        - $ref: '#/components/parameters/Id'
++      responses:
++        '200':
++          description: Demand details
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/DemandView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '404':
++          $ref: '#/components/responses/NotFound'
++  /api/supplies:
++    get:
++      tags: [Supplies]
++      summary: List supply batches visible to the current role
++      responses:
++        '200':
++          description: Ordered permitted supply batches
++          content:
++            application/json:
++              schema:
++                type: array
++                items:
++                  $ref: '#/components/schemas/SupplyView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++    post:
++      tags: [Supplies]
++      summary: Register a supply batch as a supplier
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/SupplyInput'
++      responses:
++        '201':
++          description: Supply batch created
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/SupplyView'
++        '400':
++          $ref: '#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '#/components/responses/Forbidden'
++  /api/supplies/{id}:
++    get:
++      tags: [Supplies]
++      parameters:
++        - $ref: '#/components/parameters/Id'
++      responses:
++        '200':
++          description: Supply batch details
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/SupplyView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '404':
++          $ref: '#/components/responses/NotFound'
++  /api/recommendations/preview:
++    post:
++      tags: [Recommendations]
++      summary: Preview a global greedy allocation without writing data
++      requestBody:
++        required: false
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/PreviewInput'
++      responses:
++        '200':
++          description: Recommendation result
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/RecommendationResult'
++        '400':
++          $ref: '#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '#/components/responses/Forbidden'
++  /api/recommendations/compare:
++    post:
++      tags: [Recommendations]
++      summary: Compare both approved profiles from one database snapshot
++      requestBody:
++        required: false
++        content:
++          application/json:
++            schema:
++              type: object
++              additionalProperties: false
++      responses:
++        '200':
++          description: Independent balanced and urgency first simulations
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/ComparisonResult'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '#/components/responses/Forbidden'
++  /api/allocations:
++    get:
++      tags: [Allocations]
++      summary: List allocations visible to the current role
++      responses:
++        '200':
++          description: Permitted allocations
++          content:
++            application/json:
++              schema:
++                type: array
++                items:
++                  $ref: '#/components/schemas/AllocationView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++    post:
++      tags: [Allocations]
++      summary: Confirm an allocation with an idempotency key
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/AllocationCreateRequest'
++      responses:
++        '201':
++          description: New allocation created
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/AllocationView'
++        '200':
++          description: Existing result replayed for the same idempotency key and request
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/AllocationView'
++        '400':
++          $ref: '#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '#/components/responses/Forbidden'
++        '409':
++          $ref: '#/components/responses/Conflict'
++  /api/allocations/{id}/status:
++    patch:
++      tags: [Allocations]
++      summary: Advance or cancel an allocation
++      parameters:
++        - $ref: '#/components/parameters/Id'
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/AllocationStatusRequest'
++      responses:
++        '200':
++          description: Updated allocation
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/AllocationView'
++        '400':
++          $ref: '#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '#/components/responses/Forbidden'
++        '404':
++          $ref: '#/components/responses/NotFound'
++        '409':
++          $ref: '#/components/responses/Conflict'
++  /api/notifications:
++    get:
++      tags: [Notifications]
++      summary: List up to 200 notifications for the current user
++      responses:
++        '200':
++          description: Notifications ordered newest first
++          content:
++            application/json:
++              schema:
++                type: array
++                maxItems: 200
++                items:
++                  $ref: '#/components/schemas/NotificationView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++  /api/notifications/{id}/read:
++    patch:
++      tags: [Notifications]
++      summary: Mark one notification read
++      parameters:
++        - name: id
++          in: path
++          required: true
++          schema:
++            type: integer
++            format: int64
++            minimum: 1
++      responses:
++        '200':
++          description: Updated notification
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/NotificationView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '404':
++          $ref: '#/components/responses/NotFound'
++components:
++  securitySchemes:
++    bearerAuth:
++      type: http
++      scheme: bearer
++      bearerFormat: opaque session token
++  parameters:
++    Id:
++      name: id
++      in: path
++      required: true
++      schema:
++        type: string
++        minLength: 1
++        maxLength: 80
++  responses:
++    BadRequest:
++      description: Invalid request
++      content:
++        application/json:
++          schema:
++            $ref: '#/components/schemas/ApiError'
++    Unauthorized:
++      description: Authentication is missing or invalid
++      content:
++        application/json:
++          schema:
++            $ref: '#/components/schemas/ApiError'
++    Forbidden:
++      description: Authenticated user lacks the required role or scope
++      content:
++        application/json:
++          schema:
++            $ref: '#/components/schemas/ApiError'
++    NotFound:
++      description: Resource is missing or outside the caller's scope
++      content:
++        application/json:
++          schema:
++            $ref: '#/components/schemas/ApiError'
++    Conflict:
++      description: State, inventory or idempotency conflict
++      content:
++        application/json:
++          schema:
++            $ref: '#/components/schemas/ApiError'
++    ServiceUnavailable:
++      description: Dependency is unavailable
++      content:
++        application/json:
++          schema:
++            $ref: '#/components/schemas/ApiError'
++  schemas:
++    ApiError:
++      type: object
++      required: [code, message, requestId]
++      properties:
++        code: { type: string }
++        message: { type: string }
++        requestId: { type: string }
++    LoginRequest:
++      type: object
++      required: [username, password]
++      additionalProperties: false
++      properties:
++        username: { type: string, minLength: 1 }
++        password: { type: string, minLength: 1, format: password }
++    LoginResponse:
++      type: object
++      required: [accessToken, expiresAt, user]
++      properties:
++        accessToken: { type: string }
++        expiresAt: { type: string, format: date-time }
++        user: { $ref: '#/components/schemas/UserView' }
++    UserView:
++      type: object
++      required: [id, username, role]
++      properties:
++        id: { type: string }
++        username: { type: string }
++        role: { type: string, enum: [SHELTER, SUPPLIER, COORDINATOR] }
++        organizationId: { type: string, nullable: true }
++    DemandInput:
++      type: object
++      required: [category, unit, quantity, urgency, region]
++      additionalProperties: false
++      properties:
++        organizationId: { type: string, maxLength: 80 }
++        category: { type: string, minLength: 1 }
++        unit: { type: string, minLength: 1 }
++        quantity: { type: integer, format: int32, minimum: 1 }
++        urgency: { type: integer, format: int32, minimum: 1, maximum: 3 }
++        region: { type: string, minLength: 1 }
++    DemandView:
++      allOf:
++        - $ref: '#/components/schemas/DemandInput'
++        - type: object
++          required: [id, organizationId, allocated, gap, createdAt]
++          properties:
++            id: { type: string }
++            organizationId: { type: string }
++            allocated: { type: integer, format: int32, minimum: 0 }
++            gap: { type: integer, format: int32, minimum: 0 }
++            createdAt: { type: string, format: date-time }
++    SupplyInput:
++      type: object
++      required: [category, unit, quantity, expiryDate, region]
++      additionalProperties: false
++      properties:
++        category: { type: string, minLength: 1 }
++        unit: { type: string, minLength: 1 }
++        quantity: { type: integer, format: int32, minimum: 1 }
++        expiryDate: { type: string, format: date }
++        region: { type: string, minLength: 1 }
++    SupplyView:
++      allOf:
++        - $ref: '#/components/schemas/SupplyInput'
++        - type: object
++          required: [id, organizationId, initialQuantity, remainingQuantity]
++          properties:
++            id: { type: string }
++            organizationId: { type: string }
++            initialQuantity: { type: integer, format: int32, minimum: 1 }
++            remainingQuantity: { type: integer, format: int32, minimum: 0 }
++    PreviewInput:
++      type: object
++      additionalProperties: false
++      properties:
++        weightProfile: { type: string, enum: [BALANCED, URGENCY_FIRST], default: BALANCED }
++    RecommendationResult:
++      type: object
++      required: [profile, suggestions, demandSummaries, categoryStats, exclusions]
++      properties:
++        profile: { type: string, enum: [BALANCED, URGENCY_FIRST] }
++        suggestions:
++          type: array
++          items: { $ref: '#/components/schemas/Suggestion' }
++        demandSummaries:
++          type: array
++          items: { $ref: '#/components/schemas/DemandSummary' }
++        categoryStats:
++          type: array
++          items: { $ref: '#/components/schemas/CategoryStats' }
++        exclusions:
++          type: array
++          items: { $ref: '#/components/schemas/Exclusion' }
++    ComparisonResult:
++      type: object
++      required: [balanced, urgencyFirst]
++      properties:
++        balanced: { $ref: '#/components/schemas/RecommendationResult' }
++        urgencyFirst: { $ref: '#/components/schemas/RecommendationResult' }
++    Suggestion:
++      type: object
++      required: [demandId, supplyBatchId, quantity, score, reason]
++      properties:
++        demandId: { type: string }
++        supplyBatchId: { type: string }
++        quantity: { type: integer, format: int32, minimum: 1 }
++        score: { $ref: '#/components/schemas/ScoreBreakdown' }
++        reason: { type: string }
++    ScoreBreakdown:
++      type: object
++      required: [urgency, expiry, distance, total, comparisonValue]
++      properties:
++        urgency: { type: number, format: double, minimum: 0 }
++        expiry: { type: number, format: double, minimum: 0 }
++        distance: { type: number, format: double, minimum: 0 }
++        total: { type: number, format: double, minimum: 0 }
++        comparisonValue: { type: number, format: double, minimum: 0 }
++        displayedTotal: { type: number, format: double, minimum: 0 }
++    DemandSummary:
++      type: object
++      required: [demandId, category, unit, urgency, initialGap, suggestedQuantity, unmetQuantity]
++      properties:
++        demandId: { type: string }
++        category: { type: string }
++        unit: { type: string }
++        urgency: { type: integer, minimum: 1, maximum: 3 }
++        initialGap: { type: integer, format: int32, minimum: 1 }
++        suggestedQuantity: { type: integer, format: int64, minimum: 0 }
++        unmetQuantity: { type: integer, format: int64, minimum: 0 }
++    CategoryStats:
++      type: object
++      required: [category, unit, suggestedQuantity, unmetQuantity, weightedCoverageScore]
++      properties:
++        category: { type: string }
++        unit: { type: string }
++        suggestedQuantity: { type: integer, format: int32, minimum: 0 }
++        unmetQuantity: { type: integer, format: int32, minimum: 0 }
++        weightedCoverageScore: { type: integer, format: int64, minimum: 0 }
++    Exclusion:
++      type: object
++      required: [demandId, supplyBatchId, reason]
++      properties:
++        demandId: { type: string }
++        supplyBatchId: { type: string }
++        reason: { type: string }
++    AllocationCreateRequest:
++      type: object
++      required: [idempotencyKey, demandId, supplyBatchId, quantity]
++      additionalProperties: false
++      properties:
++        idempotencyKey: { type: string, minLength: 1, maxLength: 160 }
++        demandId: { type: string, minLength: 1, maxLength: 80 }
++        supplyBatchId: { type: string, minLength: 1, maxLength: 80 }
++        quantity: { type: integer, format: int32, minimum: 1 }
++    AllocationStatusRequest:
++      type: object
++      required: [status]
++      additionalProperties: false
++      properties:
++        status: { type: string, enum: [IN_TRANSIT, DELIVERED, CANCELLED] }
++    AllocationView:
++      type: object
++      required: [id, demandId, supplyBatchId, quantity, status, createdAt]
++      properties:
++        id: { type: string }
++        demandId: { type: string }
++        supplyBatchId: { type: string }
++        quantity: { type: integer, format: int32, minimum: 1 }
++        status: { type: string, enum: [PENDING_DELIVERY, IN_TRANSIT, DELIVERED, CANCELLED] }
++        createdAt: { type: string, format: date-time }
++    NotificationView:
++      type: object
++      required: [id, eventId, category, quantity, status, occurredAt]
++      properties:
++        id: { type: integer, format: int64, minimum: 1 }
++        eventId: { type: string }
++        category: { type: string }
++        quantity: { type: integer, format: int32, minimum: 1 }
++        status: { type: string }
++        occurredAt: { type: string, format: date-time }
++        readAt: { type: string, format: date-time, nullable: true }
++    Health:
++      type: object
++      required: [status, check]
++      properties:
++        status: { type: string, enum: [UP] }
++        check: { type: string, enum: [live, ready] }
++        database: { type: string, nullable: true }
++security:
++  - bearerAuth: []
+diff --git a/reliefmatch/scripts/outbox-recovery.ps1 b/reliefmatch/scripts/outbox-recovery.ps1
+new file mode 100644
+index 0000000..dc03d7a
+--- /dev/null
++++ b/reliefmatch/scripts/outbox-recovery.ps1
+@@ -0,0 +1,48 @@
++param(
++    [switch] $ListFailed,
++    [string] $EventId,
++    [switch] $Acknowledge
++)
++$ErrorActionPreference = 'Stop'
++
++if ($ListFailed -and $EventId) { throw 'Use -ListFailed or -EventId, not both.' }
++if (-not $ListFailed -and -not $EventId) { throw 'Specify -ListFailed or -EventId.' }
++if ($EventId -and $EventId -notmatch '^[A-Za-z0-9_-]{1,80}$') { throw 'EventId contains unsupported characters.' }
++if ($EventId -and -not $Acknowledge) {
++    throw 'Replaying a failed event changes its retry budget. Repeat with -Acknowledge.'
++}
++
++$projectRoot = Split-Path -Parent $PSScriptRoot
++Push-Location $projectRoot
++try {
++    if ($ListFailed) {
++        & docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U reliefmatch -d reliefmatch -c @'
++SELECT event_id,event_type,allocation_id,attempt_count,next_attempt_at,created_at
++FROM outbox_event
++WHERE status = 'FAILED'
++ORDER BY created_at,event_id;
++'@
++        if ($LASTEXITCODE -ne 0) { throw 'Could not query failed Outbox events.' }
++        return
++    }
++
++    $sql = @"
++WITH updated AS (
++    UPDATE outbox_event
++       SET status = 'PENDING', attempt_count = 0,
++           next_attempt_at = clock_timestamp(), lease_owner = NULL, lease_until = NULL
++     WHERE event_id = :'event_id' AND status = 'FAILED'
++     RETURNING event_id
++)
++SELECT COALESCE((SELECT event_id FROM updated), 'NOT_FOUND_OR_NOT_FAILED') AS result;
++"@
++    $result = & docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U reliefmatch -d reliefmatch -v event_id=$EventId -tA -c $sql
++    if ($LASTEXITCODE -ne 0) { throw 'Could not replay the failed Outbox event.' }
++    if (($result -join '').Trim() -ne $EventId) {
++        throw "Event '$EventId' was not FAILED or does not exist."
++    }
++    Write-Host "Requeued failed Outbox event $EventId with a fresh retry budget."
++}
++finally {
++    Pop-Location
++}
+diff --git a/reliefmatch/scripts/verify.ps1 b/reliefmatch/scripts/verify.ps1
+index 4acd6ea..e335562 100644
+--- a/reliefmatch/scripts/verify.ps1
++++ b/reliefmatch/scripts/verify.ps1
+@@ -0,0 +1,4 @@
++param(
++    [ValidateSet('0', '1')]
++    [string] $DockerBuildKit
++)
+@@ -9,0 +14 @@ $previousDockerHost = $env:DOCKER_HOST
++$previousDockerBuildKit = $env:DOCKER_BUILDKIT
+@@ -11,0 +17 @@ try {
++    if ($DockerBuildKit) { $env:DOCKER_BUILDKIT = $DockerBuildKit }
+@@ -41,0 +48,2 @@ finally {
++    if ($null -eq $previousDockerBuildKit) { Remove-Item Env:DOCKER_BUILDKIT -ErrorAction SilentlyContinue }
++    else { $env:DOCKER_BUILDKIT = $previousDockerBuildKit }
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/WebApplicationExceptionMapper.java b/reliefmatch/src/main/java/org/reliefmatch/api/WebApplicationExceptionMapper.java
+new file mode 100644
+index 0000000..f95ba04
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/WebApplicationExceptionMapper.java
+@@ -0,0 +1,25 @@
++package org.reliefmatch.api;
++
++import jakarta.ws.rs.WebApplicationException;
++import jakarta.ws.rs.core.Context;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.core.UriInfo;
++import jakarta.ws.rs.ext.ExceptionMapper;
++import jakarta.ws.rs.ext.Provider;
++
++@Provider
++public class WebApplicationExceptionMapper implements ExceptionMapper<WebApplicationException> {
++    @Context
++    UriInfo uriInfo;
++
++    @Override
++    public Response toResponse(WebApplicationException exception) {
++        int status = exception.getResponse() == null ? 500 : exception.getResponse().getStatus();
++        String requestId = uriInfo == null ? "unknown" : RequestIds.current(uriInfo);
++        String message = exception.getMessage() == null ? "服务暂不可用" : exception.getMessage();
++        return Response.status(status).type(MediaType.APPLICATION_JSON_TYPE)
++                .entity(new ApiError(status == 503 ? "SERVICE_UNAVAILABLE" : "HTTP_ERROR", message, requestId))
++                .build();
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/CategoryStats.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/CategoryStats.java
+index 1bfa323..017f14e 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/recommendation/CategoryStats.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/CategoryStats.java
+@@ -7,3 +7,3 @@ public record CategoryStats(
+-        int suggestedQuantity,
+-        int unmetQuantity,
+-        int weightedCoverageScore) {
++        long suggestedQuantity,
++        long unmetQuantity,
++        long weightedCoverageScore) {
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationEngine.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationEngine.java
+index a61d8be..d63edb1 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationEngine.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationEngine.java
+@@ -126 +126 @@ public final class RecommendationEngine {
+-        Map<Key, int[]> grouped = new HashMap<>();
++        Map<Key, long[]> grouped = new HashMap<>();
+@@ -129,4 +129,4 @@ public final class RecommendationEngine {
+-            int[] values = grouped.computeIfAbsent(key, ignored -> new int[3]);
+-            values[0] = Math.addExact(values[0], summary.suggestedQuantity());
+-            values[1] = Math.addExact(values[1], summary.unmetQuantity());
+-            values[2] = Math.addExact(values[2], Math.multiplyExact(summary.suggestedQuantity(), summary.urgency()));
++            long[] values = grouped.computeIfAbsent(key, ignored -> new long[3]);
++            values[0] = Math.addExact(values[0], (long) summary.suggestedQuantity());
++            values[1] = Math.addExact(values[1], (long) summary.unmetQuantity());
++            values[2] = Math.addExact(values[2], Math.multiplyExact((long) summary.suggestedQuantity(), summary.urgency()));
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationResult.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationResult.java
+index 47c6e7b..51ea207 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationResult.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationResult.java
+@@ -21,2 +21,2 @@ public record RecommendationResult(
+-    public int totalSuggestedQuantity() {
+-        return suggestions.stream().map(Suggestion::quantity).reduce(0, Math::addExact);
++    public long totalSuggestedQuantity() {
++        return suggestions.stream().mapToLong(Suggestion::quantity).reduce(0L, Math::addExact);
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/api/OpenApiContractTest.java b/reliefmatch/src/test/java/org/reliefmatch/api/OpenApiContractTest.java
+new file mode 100644
+index 0000000..cbe9ec2
+--- /dev/null
++++ b/reliefmatch/src/test/java/org/reliefmatch/api/OpenApiContractTest.java
+@@ -0,0 +1,28 @@
++package org.reliefmatch.api;
++
++import org.junit.jupiter.api.Test;
++
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++class OpenApiContractTest {
++    @Test
++    void checkedInContractListsImplementedResourcesAndSharedErrors() throws Exception {
++        Path contract = Path.of("openapi.yaml");
++        assertTrue(Files.isRegularFile(contract), "reliefmatch/openapi.yaml must be present");
++        String source = Files.readString(contract, StandardCharsets.UTF_8);
++        assertTrue(source.contains("openapi: 3.0.3"));
++        assertTrue(source.contains("/api/auth/login:"));
++        assertTrue(source.contains("/api/demands:"));
++        assertTrue(source.contains("/api/supplies:"));
++        assertTrue(source.contains("/api/recommendations/preview:"));
++        assertTrue(source.contains("/api/recommendations/compare:"));
++        assertTrue(source.contains("/api/allocations:"));
++        assertTrue(source.contains("/api/notifications:"));
++        assertTrue(source.contains("ApiError:"));
++        assertTrue(source.contains("bearerAuth:"));
++    }
++}
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/messaging/ArtemisJmsIT.java b/reliefmatch/src/test/java/org/reliefmatch/messaging/ArtemisJmsIT.java
+index 33ec9f8..be3c441 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/messaging/ArtemisJmsIT.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/messaging/ArtemisJmsIT.java
+@@ -3,0 +4 @@ import jakarta.jms.DeliveryMode;
++import jakarta.jms.JMSContext;
+@@ -32,0 +34,19 @@ class ArtemisJmsIT {
++
++    @Test void transactionRollbackRedeliversPersistentMessage() throws Exception {
++        String url="tcp://"+ARTEMIS.getHost()+":"+ARTEMIS.getMappedPort(61616);
++        try(var factory=new ActiveMQConnectionFactory(url);var producer=factory.createContext(USER,PASSWORD);var consumer=factory.createContext(USER,PASSWORD,JMSContext.SESSION_TRANSACTED)){
++            var queue=producer.createQueue("reliefmatch-rollback-it");
++            producer.createProducer().setDeliveryMode(DeliveryMode.PERSISTENT).send(queue,"rollback-event");
++            var messageConsumer=consumer.createConsumer(queue);
++            consumer.start();
++            var first=messageConsumer.receive(5000);
++            assertInstanceOf(TextMessage.class,first);
++            assertEquals("rollback-event",((TextMessage)first).getText());
++            consumer.rollback();
++            var redelivered=messageConsumer.receive(5000);
++            assertInstanceOf(TextMessage.class,redelivered);
++            assertEquals("rollback-event",((TextMessage)redelivered).getText());
++            assertTrue(((TextMessage)redelivered).getJMSRedelivered());
++            consumer.commit();
++        }
++    }
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/messaging/OutboxDispatcherIT.java b/reliefmatch/src/test/java/org/reliefmatch/messaging/OutboxDispatcherIT.java
+index 32b44a9..1f67262 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/messaging/OutboxDispatcherIT.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/messaging/OutboxDispatcherIT.java
+@@ -90,0 +91,31 @@ class OutboxDispatcherIT {
++
++    @Test
++    void failedEventCanBeExplicitlyRequeuedByRecoverySql() throws Exception {
++        try (var connection = DriverManager.getConnection(
++                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
++             Statement statement = connection.createStatement()) {
++            statement.execute("CREATE TEMP TABLE outbox_event (event_id TEXT PRIMARY KEY, status TEXT NOT NULL, "
++                    + "attempt_count INTEGER NOT NULL, next_attempt_at TIMESTAMPTZ NOT NULL, lease_owner TEXT, lease_until TIMESTAMPTZ)");
++            statement.execute("INSERT INTO outbox_event VALUES "
++                    + "('failed-replay','FAILED',8,now()-interval '1 minute',NULL,NULL)");
++
++            try (var query = connection.prepareStatement("WITH updated AS ("
++                    + "UPDATE outbox_event SET status='PENDING',attempt_count=0,next_attempt_at=clock_timestamp(),"
++                    + "lease_owner=NULL,lease_until=NULL WHERE event_id=? AND status='FAILED' RETURNING event_id) "
++                    + "SELECT COALESCE((SELECT event_id FROM updated),'NOT_FOUND_OR_NOT_FAILED')")) {
++                query.setString(1, "failed-replay");
++                try (ResultSet rows = query.executeQuery()) {
++                    assertTrue(rows.next());
++                    assertEquals("failed-replay", rows.getString(1));
++                }
++            }
++            try (ResultSet rows = statement.executeQuery(
++                    "SELECT status,attempt_count,lease_owner,lease_until FROM outbox_event WHERE event_id='failed-replay'")) {
++                assertTrue(rows.next());
++                assertEquals("PENDING", rows.getString("status"));
++                assertEquals(0, rows.getInt("attempt_count"));
++                assertNull(rows.getString("lease_owner"));
++                assertNull(rows.getTimestamp("lease_until"));
++            }
++        }
++    }
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/recommendation/RecommendationEngineTest.java b/reliefmatch/src/test/java/org/reliefmatch/recommendation/RecommendationEngineTest.java
+index 7e31f6d..3caf065 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/recommendation/RecommendationEngineTest.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/recommendation/RecommendationEngineTest.java
+@@ -5,0 +6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
+@@ -117,0 +119,63 @@ class RecommendationEngineTest {
++    @Test
++    void appliesExpiryScoreCutoffAtFiftyDays() {
++        Demand demand = new Demand("D", "WATER", "BOX", 4, 0, 3, "R1", CREATED);
++        List<SupplyBatch> batches = List.of(
++                new SupplyBatch("D0", "WATER", "BOX", 1, DATE, "R1"),
++                new SupplyBatch("D49", "WATER", "BOX", 1, DATE.plusDays(49), "R1"),
++                new SupplyBatch("D50", "WATER", "BOX", 1, DATE.plusDays(50), "R1"),
++                new SupplyBatch("D51", "WATER", "BOX", 1, DATE.plusDays(51), "R1"));
++        RecommendationResult result = engine.preview(new RecommendationSnapshot(List.of(demand), batches,
++                distances(Map.of(RegionPair.of("R1", "R1"), BigDecimal.ZERO)), DATE), WeightProfile.BALANCED);
++
++        assertEquals(List.of("D0", "D49", "D50", "D51"),
++                result.suggestions().stream().map(Suggestion::supplyBatchId).toList());
++        assertEquals(List.of(new BigDecimal("100"), new BigDecimal("2"), BigDecimal.ZERO, BigDecimal.ZERO),
++                result.suggestions().stream().map(suggestion -> suggestion.score().expiry()).toList());
++    }
++
++    @Test
++    void clampsDistanceScoreAtTenAndBelowZero() {
++        Demand demand = new Demand("D", "WATER", "BOX", 3, 0, 3, "R1", CREATED);
++        List<SupplyBatch> batches = List.of(
++                new SupplyBatch("D0", "WATER", "BOX", 1, DATE, "R0"),
++                new SupplyBatch("D10", "WATER", "BOX", 1, DATE, "R10"),
++                new SupplyBatch("D11", "WATER", "BOX", 1, DATE, "R11"));
++        RecommendationResult result = engine.preview(new RecommendationSnapshot(List.of(demand), batches,
++                distances(Map.of(RegionPair.of("R1", "R0"), BigDecimal.ZERO,
++                        RegionPair.of("R1", "R10"), BigDecimal.TEN,
++                        RegionPair.of("R1", "R11"), new BigDecimal("11"))), DATE), WeightProfile.BALANCED);
++
++        assertEquals(List.of(new BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ZERO),
++                result.suggestions().stream().map(suggestion -> suggestion.score().distance()).toList());
++    }
++
++    @Test
++    void preservesLongCoverageTotalsForLargeIntegerQuantities() {
++        Demand first = new Demand("A", "WATER", "BOX", Integer.MAX_VALUE, 0, 3, "R1", CREATED);
++        Demand second = new Demand("B", "WATER", "BOX", Integer.MAX_VALUE, 0, 3, "R1", CREATED.plusMinutes(1));
++        SupplyBatch firstBatch = new SupplyBatch("A", "WATER", "BOX", Integer.MAX_VALUE, DATE, "R1");
++        SupplyBatch secondBatch = new SupplyBatch("B", "WATER", "BOX", Integer.MAX_VALUE, DATE, "R1");
++
++        RecommendationResult result = engine.preview(new RecommendationSnapshot(List.of(first, second),
++                List.of(firstBatch, secondBatch), distances(Map.of(RegionPair.of("R1", "R1"), BigDecimal.ZERO)), DATE),
++                WeightProfile.BALANCED);
++
++        long expected = 2L * Integer.MAX_VALUE;
++        assertEquals(expected, result.totalSuggestedQuantity());
++        assertEquals(expected * 3, result.categoryStats().getFirst().weightedCoverageScore());
++        assertTrue(result.demandSummaries().stream().allMatch(summary -> summary.unmetQuantity() == 0));
++    }
++
++    @Test
++    void rejectsDuplicateSnapshotIdentifiersAndConflictingSymmetricDistances() {
++        Demand first = new Demand("D", "WATER", "BOX", 1, 0, 1, "R1", CREATED);
++        Demand duplicate = new Demand("D", "WATER", "BOX", 1, 0, 1, "R2", CREATED);
++        SupplyBatch batch = new SupplyBatch("S", "WATER", "BOX", 1, DATE, "R1");
++        assertThrows(IllegalArgumentException.class,
++                () -> new RecommendationSnapshot(List.of(first, duplicate), List.of(batch),
++                        distances(Map.of()), DATE));
++        assertThrows(IllegalArgumentException.class,
++                () -> distances(Map.of(new RegionPair("R1", "R2"), BigDecimal.ONE,
++                        new RegionPair("R2", "R1"), BigDecimal.TWO)));
++    }
++
