@@ -10,7 +10,7 @@
 
 新增 `OutboxDispatcherIT` 使用 PostgreSQL 16.6 Testcontainers 验证三个状态。已过期的第 8 次租约转为 `FAILED` 且租约字段清空；仍活动的第 8 次租约保持 `SENDING`；已过期的第 7 次租约保持可重试状态。
 
-租约过期不能证明旧发送进程已经停止。超长的第 8 次发送可能与恢复进程同时投递。接收端通知表以 `(event_id, recipient_id)` 唯一约束防止重复写入，消费者使用 `ON CONFLICT DO NOTHING`。
+租约过期不能证明旧发送进程已经停止。若第 8 次发送超时而旧 worker 仍存活，记录可能先被标记为 `FAILED`，旧 worker 随后仍可能完成 JMS 发送。更早次数的过期租约被重新认领时，也可能出现两个 worker 并行发送。接收端通知表以 `(event_id, recipient_id)` 唯一约束防止重复写入，消费者使用 `ON CONFLICT DO NOTHING`。这不能自动修复旧 worker 晚到成功时 Outbox 状态仍为 `FAILED` 的情况，租约续期或 fencing 方案仍需评估。
 
 ## JMS 事务复核
 

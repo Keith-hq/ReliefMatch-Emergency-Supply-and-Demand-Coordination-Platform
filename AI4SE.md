@@ -195,10 +195,10 @@
 - **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、Docker Desktop 4.99.0、Docker Engine 29.9.3、PostgreSQL Testcontainers。
 - **关键交互**：独立静态审查指出消费者缺少显式 JMS commit 及 Outbox 最终租约可能滞留两项候选问题。核对 Jakarta Messaging 3.1 规范后，确认前一项在当前代码中不是缺陷：`JmsNotificationPoller.poll()` 的 `@TransactionAttribute(REQUIRED)` 使新建 JMS session 加入活动 JTA 事务，session mode 参数被忽略，成功返回时由容器提交；失败时回滚。未向消费者添加不适用的显式 `commit()`。规范见 [Jakarta Messaging 3.1 §12.3](https://jakarta.ee/specifications/messaging/3.1/jakarta-messaging-spec-3.1.html)。
 - **AI 贡献与产出**：`OutboxDispatcher` 在事务内回收租约过期且 `attempt_count >= 8` 的 `SENDING` 记录，将其标记为 `FAILED` 并释放租约。这样恢复进程不会一直遗漏最终尝试后崩溃的记录。新增 `OutboxDispatcherIT`，覆盖最终尝试过期后转为 `FAILED`，并验证有效租约和仍可重试的过期租约保持原状态。更新第二阶段交接记录与本业务接口草案的实现状态说明。
-- **团队决定及原因**：修复只落实代码已声明的最多 8 次投递策略，不改变业务规则。独立代码复核确认实现与重试逻辑和 schema 一致，同时指出租约超时本身不能证明旧 worker 已停止；消费者使用 `(event_id, recipient_id)` 唯一约束保持通知写入幂等。未收到团队成员对实现或接口契约的独立评审。
+- **团队决定及原因**：修复只落实代码已声明的最多 8 次投递策略，不改变业务规则。独立代码复核确认实现与重试逻辑和 schema 一致，同时指出租约超时本身不能证明旧 worker 已停止。第 8 次慢发送可能在记录被标为 `FAILED` 后才完成，租约续期或 fencing 仍待评估。消费者使用 `(event_id, recipient_id)` 唯一约束保持通知写入幂等。未收到团队成员对实现或接口契约的独立评审。
 - **审查与验证**：复核需求组织隔离、需求与批次访问范围、分配仅限协调者、创建事务中的需求和批次锁顺序、幂等重放、取消回补、比较使用同一快照和稳定排序。完整运行 `mvn -B -Pintegration-tests verify` 前，曾单独运行 Maven 而未先启动 Compose，导致 `ApplicationEndToEndIT` 在连接 `localhost:8080` 时失败；按 `reliefmatch/scripts/verify.ps1` 的先启动 Compose 步骤重跑后构建成功。7 项单元测试和 5 项集成测试全部通过，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis 1 项、Outbox PostgreSQL 1 项及数据库结构 2 项。根目录 GitHub Actions 只验证根 Maven 项目，不覆盖此次 `reliefmatch/` 改动。JTA/JMS 与租约验证说明见[业务可靠性记录](docs/ai4se/evidence/2026-12-17-outbox-recovery.md)。
 - **证据与提交**：实现与集成测试提交为 `a6e3e7d6de150acdb3513aa891bbc9d7d9a09cee74b65762373602ce1f853ad8`，变更快照见 [a6e3e7d.patch](docs/ai4se/commits/a6e3e7d.patch)。文档校正提交为 `007be7c81389c5b44b1275d22a8cbfdcfc24cf5ab1d28426e1cc396fce6cc16d`。两项提交均已推送至 `origin/master`，远端 HEAD 与本地一致。[GitHub Actions 运行 49986302936](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49986302936) 对提交 `007be7c` 通过，但其工作流仅验证根目录 WAR，不覆盖 `reliefmatch/`。测试和复核摘要见[业务可靠性记录](docs/ai4se/evidence/2026-12-17-outbox-recovery.md)。
-- **待办**：由队友评审 Outbox 恢复及测试。团队还需确认根目录应用与 `reliefmatch/` 应用的长期关系、正式 API 契约及 OpenAPI；Q09 环境/成员计划仍待李胤龙确认，Q10 成员官方英文姓名和学号等仍待核实。
+- **待办**：由队友评审 Outbox 恢复及测试，并评估租约续期或 fencing，处理过期后仍活动的慢发送者。团队还需确认根目录应用与 `reliefmatch/` 应用的长期关系、正式 API 契约及 OpenAPI；Q09 环境/成员计划仍待李胤龙确认，Q10 成员官方英文姓名和学号等仍待核实。
 ## 交付
 
 ### 2026-12-14｜关联项目 GitHub 仓库
