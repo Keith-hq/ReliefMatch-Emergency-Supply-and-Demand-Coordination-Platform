@@ -1,0 +1,139 @@
+Using existing .env
+ Image reliefmatch-check-3505a160cde2-app Building
+#1 [internal] load local bake definitions
+#1 reading from stdin 567B 0.1s done
+#1 DONE 0.1s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 829B done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/maven:3.9.9-eclipse-temurin-21
+#3 DONE 0.1s
+
+#4 [internal] load metadata for quay.io/wildfly/wildfly:38.0.1.Final-jdk21
+#4 DONE 1.1s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 70B done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 DONE 0.0s
+
+#7 [build 1/5] FROM docker.io/library/maven:3.9.9-eclipse-temurin-21@sha256:3a4ab3276a087bf276f79cae96b1af04f53731bec53fb2e651aca79e4b10211e
+#7 resolve docker.io/library/maven:3.9.9-eclipse-temurin-21@sha256:3a4ab3276a087bf276f79cae96b1af04f53731bec53fb2e651aca79e4b10211e 0.1s done
+#7 DONE 0.1s
+
+#8 [stage-1 1/5] FROM quay.io/wildfly/wildfly:38.0.1.Final-jdk21@sha256:3f2afa191f445f2a844b8e11c3725371f8fcc94c4233acef1b64e0d716668fb1
+#8 resolve quay.io/wildfly/wildfly:38.0.1.Final-jdk21@sha256:3f2afa191f445f2a844b8e11c3725371f8fcc94c4233acef1b64e0d716668fb1
+#8 resolve quay.io/wildfly/wildfly:38.0.1.Final-jdk21@sha256:3f2afa191f445f2a844b8e11c3725371f8fcc94c4233acef1b64e0d716668fb1 0.1s done
+#8 DONE 0.1s
+
+#6 [internal] load build context
+#6 transferring context: 1.84kB 0.0s done
+#6 DONE 0.0s
+
+#9 [stage-1 4/5] RUN /opt/jboss/wildfly/bin/jboss-cli.sh --file=/tmp/wildfly.cli &&     mkdir -p "/opt/jboss/wildfly/standalone/data/activemq" &&     rm -rf "/opt/jboss/wildfly/standalone/configuration/standalone_xml_history"
+#9 CACHED
+
+#10 [stage-1 2/5] COPY --from=build /build/target/driver/*.jar /tmp/postgresql.jar
+#10 CACHED
+
+#11 [build 2/5] WORKDIR /build
+#11 CACHED
+
+#12 [stage-1 3/5] COPY deploy/wildfly.cli /tmp/wildfly.cli
+#12 CACHED
+
+#13 [build 3/5] COPY pom.xml .
+#13 CACHED
+
+#14 [build 4/5] COPY src/ src/
+#14 CACHED
+
+#15 [build 5/5] RUN --mount=type=cache,target=/root/.m2/repository     --mount=type=secret,id=maven_settings,target=/root/.m2/settings.xml     mvn -B -ntp verify
+#15 CACHED
+
+#16 [stage-1 5/5] COPY --from=build --chown=jboss:root /build/target/ROOT.war /opt/jboss/wildfly/standalone/deployments/
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:ffff6563e95884034613e220320779ac350f916dee5eef9fc3e7ba1d47da62c7 0.0s done
+#17 exporting config sha256:5eb7e4c6d1b9564bbcc46a03c7d8474c8cc74c842461473d68ff2a447d29abf2
+#17 exporting config sha256:5eb7e4c6d1b9564bbcc46a03c7d8474c8cc74c842461473d68ff2a447d29abf2 0.1s done
+#17 exporting attestation manifest sha256:a3402efb5dffa94ee60b229389c12292e673ec3c8ee4a95b1a7b3cbee919c91d 0.0s done
+#17 exporting manifest list sha256:b85e17d3f27e31481afc87934e6cf19a80a8b98b373bf9ab324dc33fe2dab207
+#17 exporting manifest list sha256:b85e17d3f27e31481afc87934e6cf19a80a8b98b373bf9ab324dc33fe2dab207 0.0s done
+#17 naming to docker.io/library/reliefmatch-check-3505a160cde2-app:latest done
+#17 unpacking to docker.io/library/reliefmatch-check-3505a160cde2-app:latest
+#17 unpacking to docker.io/library/reliefmatch-check-3505a160cde2-app:latest 12.5s done
+#17 DONE 12.8s
+
+#18 resolving provenance for metadata file
+#18 DONE 0.0s
+ Image reliefmatch-check-3505a160cde2-app Built
+ Network reliefmatch-check-3505a160cde2_default Creating
+ Volume reliefmatch-check-3505a160cde2_database Creating
+ Network reliefmatch-check-3505a160cde2_default Creating
+ Volume reliefmatch-check-3505a160cde2_broker Creating
+ Volume reliefmatch-check-3505a160cde2_broker Creating
+ Volume reliefmatch-check-3505a160cde2_database Creating
+ Volume reliefmatch-check-3505a160cde2_database Created
+ Volume reliefmatch-check-3505a160cde2_database Created
+ Volume reliefmatch-check-3505a160cde2_broker Created
+ Volume reliefmatch-check-3505a160cde2_broker Created
+ Network reliefmatch-check-3505a160cde2_default Created
+ Network reliefmatch-check-3505a160cde2_default Created
+ Container reliefmatch-check-3505a160cde2-db-1 Creating
+ Container reliefmatch-check-3505a160cde2-db-1 Created
+ Container reliefmatch-check-3505a160cde2-app-1 Creating
+ Container reliefmatch-check-3505a160cde2-app-1 Created
+ Container reliefmatch-check-3505a160cde2-db-1 Starting
+ Container reliefmatch-check-3505a160cde2-db-1 Started
+ Container reliefmatch-check-3505a160cde2-db-1 Waiting
+ Container reliefmatch-check-3505a160cde2-db-1 Healthy
+ Container reliefmatch-check-3505a160cde2-app-1 Starting
+ Container reliefmatch-check-3505a160cde2-app-1 Started
+ Container reliefmatch-check-3505a160cde2-db-1 Waiting
+ Container reliefmatch-check-3505a160cde2-app-1 Waiting
+ Container reliefmatch-check-3505a160cde2-db-1 Healthy
+ Container reliefmatch-check-3505a160cde2-app-1 Healthy
+PASS health and generated OpenAPI contract
+PASS anonymous, invalid credentials and role restrictions
+PASS validation, ownership spoofing and unchanged inventory after rejection
+PASS organisation isolation, pagination, inclusive expiry, depleted and expired stock
+PASS four concurrent registrations and session invalidation
+PASS AllocationEvents JMS send, receive and probe removal
+ Container reliefmatch-check-3505a160cde2-db-1 Recreate
+ Container reliefmatch-check-3505a160cde2-db-1 Recreated
+ Container reliefmatch-check-3505a160cde2-app-1 Recreate
+ Container reliefmatch-check-3505a160cde2-app-1 Recreated
+ Container reliefmatch-check-3505a160cde2-db-1 Starting
+ Container reliefmatch-check-3505a160cde2-db-1 Started
+ Container reliefmatch-check-3505a160cde2-db-1 Waiting
+ Container reliefmatch-check-3505a160cde2-db-1 Healthy
+ Container reliefmatch-check-3505a160cde2-app-1 Starting
+ Container reliefmatch-check-3505a160cde2-app-1 Started
+ Container reliefmatch-check-3505a160cde2-db-1 Waiting
+ Container reliefmatch-check-3505a160cde2-app-1 Waiting
+ Container reliefmatch-check-3505a160cde2-db-1 Healthy
+ Container reliefmatch-check-3505a160cde2-app-1 Healthy
+PASS inventory persisted across restart
+ Container reliefmatch-check-3505a160cde2-app-1 Stopping
+ Container reliefmatch-check-3505a160cde2-app-1 Stopped
+ Container reliefmatch-check-3505a160cde2-app-1 Removing
+ Container reliefmatch-check-3505a160cde2-app-1 Removed
+ Container reliefmatch-check-3505a160cde2-db-1 Stopping
+ Container reliefmatch-check-3505a160cde2-db-1 Stopped
+ Container reliefmatch-check-3505a160cde2-db-1 Removing
+ Container reliefmatch-check-3505a160cde2-db-1 Removed
+ Volume reliefmatch-check-3505a160cde2_database Removing
+ Volume reliefmatch-check-3505a160cde2_broker Removing
+ Network reliefmatch-check-3505a160cde2_default Removing
+ Volume reliefmatch-check-3505a160cde2_database Removed
+ Volume reliefmatch-check-3505a160cde2_broker Removed
+ Image reliefmatch-check-3505a160cde2-app:latest Removing
+ Network reliefmatch-check-3505a160cde2_default Removed
+ Image reliefmatch-check-3505a160cde2-app:latest Removed

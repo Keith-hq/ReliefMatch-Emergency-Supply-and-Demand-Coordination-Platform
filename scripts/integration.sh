@@ -26,5 +26,6 @@ run_http_checks --after-restart
 
 # Export the exact application that survived the restart check.
 if [[ ${EXPORT_WAR:-} == true ]]; then
+    mkdir -p target
     docker compose cp app:/opt/jboss/wildfly/standalone/deployments/ROOT.war target/ROOT.war
 fi

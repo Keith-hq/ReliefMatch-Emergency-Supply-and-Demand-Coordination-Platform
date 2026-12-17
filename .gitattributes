@@ -1,1 +1,2 @@
 docs/ai4se/commits/*.patch linguist-generated=true
+*.sh text eol=lf

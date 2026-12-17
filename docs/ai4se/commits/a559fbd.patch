@@ -1,0 +1,194 @@
+commit a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4
+Author:     Keith-hq <2451914@tongji.edu.cn>
+AuthorDate: Tue Dec 15 12:29:40 2026 +0800
+Commit:     Keith-hq <2451914@tongji.edu.cn>
+CommitDate: Tue Dec 15 12:29:40 2026 +0800
+
+    fix: complete local verification workflow
+
+diff --git a/reliefmatch/Dockerfile b/reliefmatch/Dockerfile
+index 4011101..e7f0bd5 100644
+--- a/reliefmatch/Dockerfile
++++ b/reliefmatch/Dockerfile
+@@ -4,8 +4,8 @@ RUN mkdir -p /opt/jboss/wildfly/modules/org/postgresql/main
+ COPY target/driver/postgresql.jar /opt/jboss/wildfly/modules/org/postgresql/main/postgresql.jar
+ COPY docker/postgresql-module.xml /opt/jboss/wildfly/modules/org/postgresql/main/module.xml
+ COPY docker/configure-wildfly.cli /opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli
+-COPY --chown=jboss:root target/reliefmatch.war /opt/jboss/wildfly/standalone/deployments/reliefmatch.war
+-RUN /opt/jboss/wildfly/bin/jboss-cli.sh --file=/opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli && chmod -R g+rwX /opt/jboss/wildfly/standalone
++COPY --chown=jboss:jboss target/reliefmatch.war /opt/jboss/wildfly/standalone/deployments/reliefmatch.war
++RUN /opt/jboss/wildfly/bin/jboss-cli.sh --file=/opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli && chown -R jboss:jboss /opt/jboss/wildfly/standalone
+ USER jboss
+ EXPOSE 8080
+ CMD ["/opt/jboss/wildfly/bin/standalone.sh", "-c", "standalone-full.xml", "-b", "0.0.0.0"]
+diff --git a/reliefmatch/docker/postgresql-module.xml b/reliefmatch/docker/postgresql-module.xml
+index 8b5d8e8..69ba29c 100644
+--- a/reliefmatch/docker/postgresql-module.xml
++++ b/reliefmatch/docker/postgresql-module.xml
+@@ -5,5 +5,6 @@
+     <module name="java.sql"/>
+     <module name="java.transaction.xa"/>
+     <module name="java.logging"/>
++    <module name="java.management"/>
+   </dependencies>
+ </module>
+diff --git a/reliefmatch/scripts/verify.ps1 b/reliefmatch/scripts/verify.ps1
+index 563d4cf..4acd6ea 100644
+--- a/reliefmatch/scripts/verify.ps1
++++ b/reliefmatch/scripts/verify.ps1
+@@ -5,18 +5,39 @@ $mavenCandidates = @(
+     (Join-Path $env:USERPROFILE '.m2\wrapper\dists\apache-maven-3.9.9\3477a4f1\bin\mvn.cmd')
+ ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+ if (-not $mavenCandidates) { throw 'Maven 3.9.9 or later is required.' }
+-$maven = $mavenCandidates[0]
++$maven = $mavenCandidates | Select-Object -First 1
++$previousDockerHost = $env:DOCKER_HOST
+ Push-Location $projectRoot
+ try {
+     & $maven -B clean verify
+     if ($LASTEXITCODE -ne 0) { throw 'Maven build or unit tests failed.' }
+     docker compose up -d --build --wait
+     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose could not start PostgreSQL and WildFly.' }
++    $dockerHost = & docker context inspect --format '{{.Endpoints.docker.Host}}'
++    if ($LASTEXITCODE -ne 0 -or -not $dockerHost) { throw 'Could not resolve the active Docker endpoint.' }
++    if ($env:OS -eq 'Windows_NT' -and $dockerHost.StartsWith('npipe://')) {
++        $dockerHost = 'npipe:////./pipe/docker_engine'
++    }
++    $env:DOCKER_HOST = $dockerHost
+     & $maven -B -Pintegration-tests verify
+     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL/JMS/API integration tests failed.' }
+-    Write-Host 'Build, unit tests, database/JMS container tests, and API end-to-end tests passed.'
++    $reports = Get-ChildItem (Join-Path $projectRoot 'target\failsafe-reports') -Filter 'TEST-*.xml'
++    if (-not $reports) { throw 'No integration test reports were generated.' }
++    $skippedTests = 0
++    foreach ($report in $reports) {
++        [xml]$testSuite = Get-Content -LiteralPath $report.FullName
++        $skippedTests += [int]$testSuite.testsuite.skipped
++    }
++    if ($skippedTests -eq 0) {
++        Write-Host 'Build, unit tests, and all integration tests passed.'
++    }
++    else {
++        Write-Warning "Build and executed tests passed. $skippedTests integration test(s) were skipped. Review target\failsafe-reports."
++    }
+ }
+ finally {
+     docker compose down --remove-orphans
++    if ($null -eq $previousDockerHost) { Remove-Item Env:DOCKER_HOST -ErrorAction SilentlyContinue }
++    else { $env:DOCKER_HOST = $previousDockerHost }
+     Pop-Location
+ }
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/messaging/JmsNotificationPoller.java b/reliefmatch/src/main/java/org/reliefmatch/messaging/JmsNotificationPoller.java
+index 1089772..b2d314a 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/messaging/JmsNotificationPoller.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/messaging/JmsNotificationPoller.java
+@@ -31,9 +31,9 @@ public class JmsNotificationPoller {
+     @Resource(lookup="java:jboss/DefaultJMSConnectionFactory") ConnectionFactory factory;
+
+     @Schedule(hour="*",minute="*",second="*/2",persistent=false)
+-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
++    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+     public void poll(){
+-        try(JMSContext context=factory.createContext(JMSContext.CLIENT_ACKNOWLEDGE)){
++        try(JMSContext context=factory.createContext(JMSContext.SESSION_TRANSACTED)){
+             try(JMSConsumer consumer=context.createConsumer(queue)){
+                 context.start();
+                 var message=consumer.receiveNoWait(); if(message==null)return;
+@@ -41,9 +41,8 @@ public class JmsNotificationPoller {
+                 AllocationService.EventPayload event;
+                 try(Jsonb jsonb=JsonbBuilder.create()){event=jsonb.fromJson(text.getText(),AllocationService.EventPayload.class);}
+                 save(event);
+-                message.acknowledge();
+             }
+-        }catch(Exception e){LOG.log(Level.WARNING,"Notification consumer failed; broker may redeliver",e);}
++        }catch(Exception e){LOG.log(Level.WARNING,"Notification consumer failed; broker may redeliver",e);throw new IllegalStateException("Notification transaction failed",e);}
+     }
+
+     private void save(AllocationService.EventPayload event){database.transaction(c->{
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java b/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java
+index ea651d0..8e72fbe 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java
+@@ -35,8 +35,8 @@ public class OutboxDispatcher {
+         try{events=claim(owner);}catch(Exception e){LOG.log(Level.WARNING,"Outbox claim failed",e);return;}
+         if(events.isEmpty())return;
+         for(Event event:events){
+-            try(JMSContext context=factory.createContext(JMSContext.SESSION_TRANSACTED)){
+-                context.createProducer().setDeliveryMode(jakarta.jms.DeliveryMode.PERSISTENT).send(queue,event.payload());context.commit();markSent(event.id(),owner);
++            try(JMSContext context=factory.createContext(JMSContext.AUTO_ACKNOWLEDGE)){
++                context.createProducer().setDeliveryMode(jakarta.jms.DeliveryMode.PERSISTENT).send(queue,event.payload());markSent(event.id(),owner);
+             }catch(Exception e){markFailure(event,owner,e);LOG.log(Level.WARNING,"JMS send failed",e);}
+         }
+     }
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java b/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java
+index 6761237..14329bf 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java
+@@ -25,7 +25,8 @@ public class BasicAuthenticationFilter implements ContainerRequestFilter {
+     @Override
+     public void filter(ContainerRequestContext request) throws IOException {
+         String path=request.getUriInfo().getPath();
+-        if(path.equals("auth/login")||path.equals("health/ready")||path.equals("health/live")) return;
++        while(path.startsWith("/"))path=path.substring(1);
++        if(path.endsWith("auth/login")||path.endsWith("health/ready")||path.endsWith("health/live")) return;
+         String header=request.getHeaderString("Authorization");
+         if(header==null||!header.startsWith("Bearer ")){reject(request);return;}
+         try(Connection connection=database.connection();var query=connection.prepareStatement("SELECT u.id,u.username,u.role,u.organization_id FROM auth_session s JOIN app_user u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>now() AND u.enabled")){
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
+index ffee567..8165c4c 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
+@@ -63,7 +63,7 @@ class ApplicationEndToEndIT {
+         assertTrue(send("GET","/demands",shelter,null).body().contains("\"allocated\":4"));
+
+         assertConcurrentLimit(coordinator,category+"_RACE",suffix);
+-        awaitNotifications(coordinator,shelter,supplier);
++        awaitNotifications(coordinator,shelter,supplier,category);
+     }
+
+     private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
+@@ -78,15 +78,22 @@ class ApplicationEndToEndIT {
+         }finally{pool.shutdownNow();}
+     }
+
+-    private void awaitNotifications(String coordinator,String shelter,String supplier)throws Exception{
++    private void awaitNotifications(String coordinator,String shelter,String supplier,String category)throws Exception{
+         long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(35);
+         while(System.nanoTime()<until){
+-            if(count(send("GET","/notifications",coordinator,null).body())>=3&&count(send("GET","/notifications",shelter,null).body())>=3&&count(send("GET","/notifications",supplier,null).body())>=3)return;
++            if(hasExpectedNotifications(coordinator,category)&&hasExpectedNotifications(shelter,category)&&hasExpectedNotifications(supplier,category))return;
+             Thread.sleep(500);
+         }
+-        fail("JMS-confirmed and cancelled allocations did not produce notifications for every target role");
++        fail("JMS notifications for this run's allocations did not reach every target role");
++    }
++    private boolean hasExpectedNotifications(String token,String category)throws Exception{
++        String body=send("GET","/notifications",token,null).body();
++        return countCategory(body,category)>=3&&countCategory(body,category+"_RACE")>=1;
++    }
++    private static int countCategory(String body,String category){
++        String pattern="\\\"category\\\"\\s*:\\s*\\\""+java.util.regex.Pattern.quote(category)+"\\\"";
++        return (int)java.util.regex.Pattern.compile(pattern).matcher(body).results().count();
+     }
+-    private static int count(String body){return (int) java.util.regex.Pattern.compile("\\\"eventId\\\"").matcher(body).results().count();}
+     private String login(String username)throws Exception{
+         HttpResponse<String> response=send("POST","/auth/login",null,"{\"username\":\""+username+"\",\"password\":\""+password+"\"}");
+         assertEquals(200,response.statusCode(),response.body());return json(response.body()).getString("accessToken");
+@@ -101,13 +108,13 @@ class ApplicationEndToEndIT {
+         return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
+     }
+     private static JsonObject json(String body){
+-        String id=stringField(body,"id");String token=stringField(body,"accessToken");
++        String id=optionalStringField(body,"id");String token=optionalStringField(body,"accessToken");
+         return new JsonObject(id,token);
+     }
+-    private static String stringField(String body,String field){
++    private static String optionalStringField(String body,String field){
+         var matcher=java.util.regex.Pattern.compile("\\\""+field+"\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").matcher(body);
+-        if(!matcher.find())throw new AssertionError("Missing JSON string field "+field+" in "+body);return matcher.group(1);
++        return matcher.find()?matcher.group(1):null;
+     }
+-    private record JsonObject(String id,String accessToken){String getString(String field){return switch(field){case "id"->id;case "accessToken"->accessToken;default->throw new IllegalArgumentException(field);};}}
++    private record JsonObject(String id,String accessToken){String getString(String field){String value=switch(field){case "id"->id;case "accessToken"->accessToken;default->throw new IllegalArgumentException(field);};if(value==null)throw new AssertionError("Missing JSON string field "+field);return value;}}
+     private static String allocationBody(String key,String demand,String batch,int quantity){return "{\"idempotencyKey\":\""+key+"\",\"demandId\":\""+demand+"\",\"supplyBatchId\":\""+batch+"\",\"quantity\":"+quantity+"}";}
+ }

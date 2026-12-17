@@ -1,0 +1,142 @@
+Created .env with local database and demo credentials.
+ Image reliefmatch-check-baba21f39acd-app Building
+#1 [internal] load local bake definitions
+#1 reading from stdin 595B 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 829B done
+#2 DONE 0.1s
+
+#3 [internal] load metadata for docker.io/library/maven:3.9.9-eclipse-temurin-21
+#3 DONE 0.1s
+
+#4 [internal] load metadata for quay.io/wildfly/wildfly:38.0.1.Final-jdk21
+#4 DONE 1.1s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 70B done
+#5 DONE 0.1s
+
+#6 [internal] load build context
+#6 DONE 0.0s
+
+#7 [build 1/5] FROM docker.io/library/maven:3.9.9-eclipse-temurin-21@sha256:3a4ab3276a087bf276f79cae96b1af04f53731bec53fb2e651aca79e4b10211e
+#7 resolve docker.io/library/maven:3.9.9-eclipse-temurin-21@sha256:3a4ab3276a087bf276f79cae96b1af04f53731bec53fb2e651aca79e4b10211e
+#7 resolve docker.io/library/maven:3.9.9-eclipse-temurin-21@sha256:3a4ab3276a087bf276f79cae96b1af04f53731bec53fb2e651aca79e4b10211e 0.1s done
+#7 DONE 0.1s
+
+#8 [stage-1 1/5] FROM quay.io/wildfly/wildfly:38.0.1.Final-jdk21@sha256:3f2afa191f445f2a844b8e11c3725371f8fcc94c4233acef1b64e0d716668fb1
+#8 resolve quay.io/wildfly/wildfly:38.0.1.Final-jdk21@sha256:3f2afa191f445f2a844b8e11c3725371f8fcc94c4233acef1b64e0d716668fb1 0.1s done
+#8 DONE 0.1s
+
+#6 [internal] load build context
+#6 transferring context: 32.01kB 0.0s done
+#6 DONE 0.1s
+
+#9 [build 2/5] WORKDIR /build
+#9 CACHED
+
+#10 [build 3/5] COPY pom.xml .
+#10 CACHED
+
+#11 [build 5/5] RUN --mount=type=cache,target=/root/.m2/repository     --mount=type=secret,id=maven_settings,target=/root/.m2/settings.xml     mvn -B -ntp verify
+#11 CACHED
+
+#12 [build 4/5] COPY src/ src/
+#12 CACHED
+
+#13 [stage-1 2/5] COPY --from=build /build/target/driver/*.jar /tmp/postgresql.jar
+#13 CACHED
+
+#14 [stage-1 3/5] COPY deploy/wildfly.cli /tmp/wildfly.cli
+#14 CACHED
+
+#15 [stage-1 4/5] RUN /opt/jboss/wildfly/bin/jboss-cli.sh --file=/tmp/wildfly.cli &&     mkdir -p "/opt/jboss/wildfly/standalone/data/activemq" &&     rm -rf "/opt/jboss/wildfly/standalone/configuration/standalone_xml_history"
+#15 CACHED
+
+#16 [stage-1 5/5] COPY --from=build --chown=jboss:root /build/target/ROOT.war /opt/jboss/wildfly/standalone/deployments/
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:87b8b44538960b535d19701ee9a66d9721477e99ad66c9b1820c902b0d1a50fd 0.0s done
+#17 exporting config sha256:f7bb88cf9df130e16fa4a81fb205f1f82753665ac7de442248bc3b1cb6382cf8
+#17 exporting config sha256:f7bb88cf9df130e16fa4a81fb205f1f82753665ac7de442248bc3b1cb6382cf8 0.0s done
+#17 exporting attestation manifest sha256:42046939a96643e90ef6f2946fcc01bb9f35426d3a28ce3fa02b1476a0a5550e 0.0s done
+#17 exporting manifest list sha256:0864e616fabd2104e46a1a1c13e239e46c2d6b93c479e27f2adbb827ba76ef5c
+#17 exporting manifest list sha256:0864e616fabd2104e46a1a1c13e239e46c2d6b93c479e27f2adbb827ba76ef5c 0.0s done
+#17 naming to docker.io/library/reliefmatch-check-baba21f39acd-app:latest done
+#17 unpacking to docker.io/library/reliefmatch-check-baba21f39acd-app:latest
+#17 unpacking to docker.io/library/reliefmatch-check-baba21f39acd-app:latest 5.2s done
+#17 DONE 5.4s
+
+#18 resolving provenance for metadata file
+#18 DONE 0.0s
+ Image reliefmatch-check-baba21f39acd-app Built
+ Volume reliefmatch-check-baba21f39acd_database Creating
+ Volume reliefmatch-check-baba21f39acd_database Creating
+ Network reliefmatch-check-baba21f39acd_default Creating
+ Volume reliefmatch-check-baba21f39acd_broker Creating
+ Volume reliefmatch-check-baba21f39acd_broker Creating
+ Network reliefmatch-check-baba21f39acd_default Creating
+ Volume reliefmatch-check-baba21f39acd_database Created
+ Volume reliefmatch-check-baba21f39acd_database Created
+ Volume reliefmatch-check-baba21f39acd_broker Created
+ Volume reliefmatch-check-baba21f39acd_broker Created
+ Network reliefmatch-check-baba21f39acd_default Created
+ Network reliefmatch-check-baba21f39acd_default Created
+ Container reliefmatch-check-baba21f39acd-db-1 Creating
+ Container reliefmatch-check-baba21f39acd-db-1 Created
+ Container reliefmatch-check-baba21f39acd-app-1 Creating
+ Container reliefmatch-check-baba21f39acd-app-1 Created
+ Container reliefmatch-check-baba21f39acd-db-1 Starting
+ Container reliefmatch-check-baba21f39acd-db-1 Started
+ Container reliefmatch-check-baba21f39acd-db-1 Waiting
+ Container reliefmatch-check-baba21f39acd-db-1 Healthy
+ Container reliefmatch-check-baba21f39acd-app-1 Starting
+ Container reliefmatch-check-baba21f39acd-app-1 Started
+ Container reliefmatch-check-baba21f39acd-db-1 Waiting
+ Container reliefmatch-check-baba21f39acd-app-1 Waiting
+ Container reliefmatch-check-baba21f39acd-db-1 Healthy
+ Container reliefmatch-check-baba21f39acd-app-1 Healthy
+PASS health and generated OpenAPI contract
+PASS anonymous, invalid credentials and role restrictions
+PASS validation, ownership spoofing and unchanged inventory after rejection
+PASS organisation isolation, pagination, inclusive expiry, depleted and expired stock
+PASS four concurrent registrations and session invalidation
+PASS AllocationEvents JMS send, receive and probe removal
+ Container reliefmatch-check-baba21f39acd-db-1 Recreate
+ Container reliefmatch-check-baba21f39acd-db-1 Recreated
+ Container reliefmatch-check-baba21f39acd-app-1 Recreate
+ Container reliefmatch-check-baba21f39acd-app-1 Recreated
+ Container reliefmatch-check-baba21f39acd-db-1 Starting
+ Container reliefmatch-check-baba21f39acd-db-1 Started
+ Container reliefmatch-check-baba21f39acd-db-1 Waiting
+ Container reliefmatch-check-baba21f39acd-db-1 Healthy
+ Container reliefmatch-check-baba21f39acd-app-1 Starting
+ Container reliefmatch-check-baba21f39acd-app-1 Started
+ Container reliefmatch-check-baba21f39acd-app-1 Waiting
+ Container reliefmatch-check-baba21f39acd-db-1 Waiting
+ Container reliefmatch-check-baba21f39acd-db-1 Healthy
+ Container reliefmatch-check-baba21f39acd-app-1 Healthy
+PASS inventory persisted across restart
+ reliefmatch-check-baba21f39acd-app-1 Copying reliefmatch-check-baba21f39acd-app-1:/opt/jboss/wildfly/standalone/deployments/ROOT.war to target/ROOT.war
+ reliefmatch-check-baba21f39acd-app-1 Copied reliefmatch-check-baba21f39acd-app-1:/opt/jboss/wildfly/standalone/deployments/ROOT.war to target/ROOT.war
+ Container reliefmatch-check-baba21f39acd-app-1 Stopping
+ Container reliefmatch-check-baba21f39acd-app-1 Stopped
+ Container reliefmatch-check-baba21f39acd-app-1 Removing
+ Container reliefmatch-check-baba21f39acd-app-1 Removed
+ Container reliefmatch-check-baba21f39acd-db-1 Stopping
+ Container reliefmatch-check-baba21f39acd-db-1 Stopped
+ Container reliefmatch-check-baba21f39acd-db-1 Removing
+ Container reliefmatch-check-baba21f39acd-db-1 Removed
+ Volume reliefmatch-check-baba21f39acd_broker Removing
+ Network reliefmatch-check-baba21f39acd_default Removing
+ Volume reliefmatch-check-baba21f39acd_broker Removed
+ Volume reliefmatch-check-baba21f39acd_database Removing
+ Volume reliefmatch-check-baba21f39acd_database Removed
+ Image reliefmatch-check-baba21f39acd-app:latest Removing
+ Image reliefmatch-check-baba21f39acd-app:latest Removed
+ Network reliefmatch-check-baba21f39acd_default Removed
+PASS_clean_checkout_WAR_export

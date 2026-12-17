@@ -19,7 +19,74 @@
 - **证据与提交**：作业原文为 [AY202627S1-CST3492-Assignment-B_translated.pdf](AY202627S1-CST3492-Assignment-B_translated.pdf)；方案见 [项目指导方案.md](项目指导方案.md)；本条所依据的关键交互记录于当前对话。包含选题方案的首次提交为 `b8e137c0894f5a3053853859a5a362f834710c44960d3c7e0f6d581c2723dc8f`，提交变更见 [b8e137c.patch](docs/ai4se/commits/b8e137c.patch)。
 - **待办**：团队审查选题对应的需求和验收标准。
 
+### 2026-12-14｜推进黄奇负责的第一阶段需求与规划
+
+- **目标**：用户原话为“我是黄奇，分阶段推进我负责的部分，先推进第一阶段任务，完成后向我详细汇报完成内容”。依据分工整理角色、范围、关键规则、验收标准和共享问题清单。
+- **工具或模型**：Codex，具体模型标识未独立核实。
+- **关键交互**：用户指定负责人和阶段；AI 阅读 `AGNET.md`、项目指导方案、三人任务分工及既有 AI4SE 记录，检查仓库状态和提交历史；随后整理需求、验收场景、待确认事项及交接状态。
+- **AI 贡献与产出**：新增 [第一阶段需求与验收.md](第一阶段需求与验收.md) 和 [问题清单.md](问题清单.md)，并更新本记录。文档以现有基线为依据，将未定义的权限、状态转换等列为问题，未替团队作决定。
+- **团队决定及原因**：用户要求先推进黄奇第一阶段任务。其余成员是否认可需求和问题清单尚未确认，不能视为三人已完成评审。
+- **审查与验证**：AI 对照项目指导方案和分工文档检查范围、验收场景及阶段完成条件，并核对仓库状态与现有提交。用 PowerShell 检查 F01–F10、Q01–Q10、文档引用文件存在，以及评分示例 88 和 94；均通过。`git diff --check` 对已跟踪变更未报告空白错误，并提示 Git 之后可能将 LF 转换为 CRLF。新增未跟踪文件不在该命令的检查范围内。需求场景是待执行标准，项目尚无实现或自动化测试结果；人工审查及三人确认尚未提供。
+- **证据与提交**：现有需求阶段提交为 `b8e137c0894f5a3053853859a5a362f834710c44960d3c7e0f6d581c2723dc8f`，变更见 [b8e137c.patch](docs/ai4se/commits/b8e137c.patch)。本次新增文档尚未提交，本次提交 ID 和变更证据待补充。
+- **待办**：三人评审并确认范围、权限与规则，逐项处理问题清单；实际提交本次成果后登记提交 ID 并保存变更证据。
+
+### 2026-12-14｜记录第一阶段成员审核反馈
+
+- **目标**：记录用户提供的第一阶段审核情况并同步阶段文档。
+- **工具或模型**：Codex，具体模型标识未独立核实。
+- **关键交互**：用户原话为“刘鸿铭与李胤龙已审核确认”。AI 据此更新阶段检查和问题清单。
+- **AI 贡献与产出**：更新 [第一阶段需求与验收.md](第一阶段需求与验收.md) 和 [问题清单.md](问题清单.md) 的审核状态，并追加本条记录。
+- **团队决定及原因**：据黄奇转述，刘鸿铭与李胤龙已审核确认。用户未提供审核时间、意见细节或两位成员的直接记录；黄奇本人是否已确认也未明确。此信息不构成对 Q01–Q06 具体待定事项的选择。
+- **审查与验证**：审核情况以用户当前对话陈述为依据，AI 未独立核验审核过程。需求尚未实现，验收测试尚未执行。
+- **证据与提交**：证据为当前对话及上述文件；本次变更尚未提交，提交 ID 和变更证据待补充。
+- **待办**：记录黄奇本人确认状态，逐项明确待定事项，并在实际提交后补充提交和变更证据。
+
+### 2026-12-14｜记录黄奇本人审核确认
+
+- **目标**：更新第一阶段审核状态。
+- **工具或模型**：Codex，具体模型标识未独立核实。
+- **关键交互**：黄奇原话为“我本人也已审核确认”。此前黄奇已转述刘鸿铭与李胤龙审核确认。
+- **AI 贡献与产出**：在 [第一阶段需求与验收.md](第一阶段需求与验收.md) 和 [问题清单.md](问题清单.md) 更新审核记录，并追加本条记录。
+- **团队决定及原因**：黄奇确认本人已审核；两位成员的确认依据黄奇的转述。审核意见细节和审核时间未提供，Q01–Q06 的具体决定仍待明确。
+- **审查与验证**：审核情况依据当前对话，AI 未独立核验各成员的审核过程。需求尚未实现，验收测试尚未执行。
+- **证据与提交**：当前对话及上述文件；本次变更尚未提交，提交 ID 和变更证据待补充。
+- **待办**：逐项明确待定事项；实际提交后补充提交 ID 和变更证据。
+
+### 2026-12-14｜明确第一阶段六项业务问题
+
+- **目标**：根据黄奇的回复补充业务决定，保持需求、验收和问题清单一致。
+- **工具或模型**：Codex，具体模型标识未独立核实。
+- **关键交互**：黄奇确认协调者代建需求、提供者查看相关需求、顺序流转、北京时间与可固定日期、全部开放需求统一预览、三类角色接收通知以及分离追踪 ID 和幂等键；授权 AI 确定受助点批次可见范围。
+- **AI 贡献与产出**：更新 [项目指导方案.md](项目指导方案.md) 至 v1.3、[第一阶段需求与验收.md](第一阶段需求与验收.md)、[问题清单.md](问题清单.md) 和本记录。AI 选择受助点只读查看与本组织需求存在分配记录的批次，包含已取消记录；为使接收人可实现，细化为相关组织对应角色的所有账号与所有协调者账号。
+- **团队决定及原因**：以上六项由黄奇在当前对话确认；批次范围由黄奇授权 AI 决定，选择按分配关联限制可见范围。通知账号范围是 AI 为实现所作的细化。刘鸿铭和李胤龙对本次补充决定的复审尚无记录。
+- **审查与验证**：对照现有基线同步权限、流程、算法预览与验收场景；检查 Q01–Q06 均标为已解决，并检查时区、两个标识、状态顺序和通知账号等关键内容存在。`git diff --check` 对已跟踪变更通过，Git 提示可能转换行尾；未跟踪文件不在该命令检查范围内。实现与自动化测试尚未进行。
+- **证据与提交**：当前对话及上述文件；变更尚未提交，提交 ID 和变更证据待补充。
+- **待办**：将决定同步相关成员，完成具体接口契约及实现测试；Q08–Q10 仍按问题清单处理。
+
 ## 设计与规划
+
+### 2026-12-14｜推进黄奇负责的第二阶段设计
+
+- **目标**：用户原话为“继续推进我的任务”。依据既有阶段安排，推进黄奇负责的数据模型、事务、推荐和通知设计，准备接口交接。
+- **工具或模型**：Codex，具体模型标识未独立核实。使用并行子任务分别整理数据事务、推荐算法和消息设计，由主任务汇总并核对。
+- **关键交互**：AI 读取项目规约、v1.3 基线和分工，检查工作区；形成各项设计及业务接口草案，再对照先前确认的业务规则检查一致性。
+- **AI 贡献与产出**：[第二阶段设计与交接](docs/第二阶段设计与交接.md)、[数据模型与事务设计](docs/第二阶段数据与事务设计.md)、[推荐算法设计](docs/第二阶段推荐算法设计.md)、[消息与通知设计](docs/第二阶段消息与通知设计.md)、[业务接口草案](docs/第二阶段业务接口草案.md)。
+- **团队决定及原因**：用户要求继续个人任务，第二阶段设计采用既有 v1.3 业务基线。精确排序与显示精度、持久化幂等结果、事件接收人快照时点、Outbox 租约和接口字段等为 AI 提议的实现细化，团队尚未确认；不代表实际实现。
+- **审查与验证**：AI 检查设计之间的锁顺序、幂等重试、通知接收人与比较快照。使用 Python 检查五份设计文件的相对链接、接口 JSON 语法和推荐算例的分数，均通过；`git diff --check` 对已跟踪变更通过，新文件不在此命令检查范围内。实现、数据库连接和真实 PostgreSQL/JMS 集成验证均尚未执行；相关成员对本阶段设计的评审尚无记录。
+- **证据与提交**：截至本条记录生成时，本阶段尚无相关提交。随后已产生设计成果提交 `f88dc2389c76d3c6799112f2dfa8f08d96fcb15625fac44c1b8818d3152e1271`，其变更见 [f88dc23.patch](docs/ai4se/commits/f88dc23.patch)。已有需求阶段提交不能作为本阶段设计提交。
+- **待办**：团队对齐接口和设计，建立应用、数据库及消息环境，实施并验证；记录真实结果及第二阶段提交证据。
+
+### 2026-12-14｜记录第二阶段设计草案审核通过
+
+- **目标**：记录用户提供的第二阶段设计审核结果，并同步设计文档状态。
+- **工具或模型**：Codex，具体模型标识未独立核实。
+- **关键交互**：用户原话为“三位成员对设计草案均审核通过”。AI 据此更新第二阶段设计与交接、数据事务、推荐算法、消息通知和业务接口草案的状态。
+- **AI 贡献与产出**：将五份第二阶段文档标为三位成员已审核通过，并保留尚未实施、运行验证和集成测试的事实边界。
+- **团队决定及原因**：据用户陈述，黄奇、刘鸿铭和李胤龙均已审核通过设计草案。用户未提供审核时间、逐人意见或会议记录，AI 未补造这些细节。
+- **审查与验证**：审核结论依据当前对话，AI 未独立核验成员审核过程。文档链接、JSON 示例、推荐算例和 `git diff --check` 的既有静态检查结果仍有效；应用、数据库和 JMS 尚未运行验证。
+- **证据与提交**：当前对话及五份设计文档；设计成果提交为 `f88dc2389c76d3c6799112f2dfa8f08d96fcb15625fac44c1b8818d3152e1271`，变更见 [f88dc23.patch](docs/ai4se/commits/f88dc23.patch)。
+- **待办**：依据已审核设计进入应用骨架、接口契约、数据库和 JMS 实施；记录技术调整、真实测试结果及本阶段提交证据。
+
 
 ### 2026-12-15｜平台环境与物资接口设计
 
@@ -29,6 +96,29 @@
 
 ## 实施
 
+### 2026-12-15｜核对黄奇当前实施进度
+
+- **目标**：回应黄奇关于当前任务进度、未完成部分和下一阶段任务的询问，并核实已审核设计之后的实际工作区状态。
+- **工具或模型**：Codex；会话中未提供可核实的具体模型标识。
+- **关键交互**：用户原话为“我是黄奇，总结我当前的任务进度，列出未完成部分以及下一阶段任务”。AI 按项目规约阅读需求、分工、设计、问题清单和现有应用文件，并查看 Git 状态及已有构建测试报告。
+- **AI 贡献与产出**：形成当前进度摘要。工作区中存在 `reliefmatch/` 应用源码，覆盖认证、需求与物资、推荐、分配、通知、数据库迁移、浏览器界面、Docker Compose 和测试源码；该目录在核查时整体未跟踪。AI 本次未实现或修改应用代码。
+- **团队决定及原因**：本次未作出新的团队业务决定。应用代码来源及团队对该实现的评审状态没有记录，不能据目录存在推定为已审核或已验收。
+- **审查与验证**：本次仅进行文件、Git 状态和既有报告的只读核查，没有重新运行构建或测试。工作区已有 Surefire 报告记录推荐算法 6 项、密码处理 1 项测试通过，报告时间为 2026-12-14 23:32；该结果来自既有本地构建产物。未找到 PostgreSQL、JMS、API 端到端集成测试报告或 Docker 实际运行证据。`master` 比 `origin/master` 超前 3 个提交，应用目录仍未跟踪。
+- **证据与提交**：应用清单见 `reliefmatch/src/main/java/`、`reliefmatch/src/main/resources/db/migration/`、`reliefmatch/src/test/java/` 及 `reliefmatch/docker-compose.yml`；既有单元测试报告见 `reliefmatch/target/surefire-reports/`。上述应用文件没有关联提交，当前核查无新增提交。现有第二阶段交接文档仍称工作区没有应用骨架，需后续按实际状态同步。
+- **待办**：按团队分工审查和验证业务授权、分配幂等与并发、取消状态流转、推荐比较、Outbox/JMS；与李胤龙完成真实数据库及 JMS 集成，与刘鸿铭对齐前端接口；记录审查、测试、集成和部署结果，补充提交及变更证据。同步第二阶段交接文档；问题清单 Q09、Q10 仍待确认。
+
+### 2026-12-15｜审查并提交首版应用实现
+
+- **目标**：用户要求对齐交接文档、补充 Git 忽略规则、审查应用源码，并提交实现和 AI4SE 证据。
+- **工具或模型**：Codex；具体模型标识未核实。并行使用子任务只读审查业务与权限、推荐算法、消息与部署代码。
+- **关键交互**：用户授权更新交接状态、整理忽略规则、审查代码并提交。AI 按该授权检查现有源码和工作区，完成静态审查及少量与已审核设计对齐的修正。
+- **AI 贡献与产出**：新增 `reliefmatch/.gitignore` 忽略 Maven `target/`；调整推荐快照在读取开始时捕获北京时间业务日期，并将紧急度显示分值保留两位小数；将 PostgreSQL 顺序条件更新测试名称改为准确描述其覆盖范围。提交 70 个应用、配置、测试及说明文件，交接文档同步至实际实现状态。
+- **团队决定及原因**：用户明确授权提交实现。没有新增业务规则决定。团队对首版代码的独立审核或验收状态尚未提供。
+- **审查与验证**：静态审查未发现所检查核心业务和权限路径的阻断问题。`git diff --cached --check` 未报告空白错误，Git 显示 LF 后续可能转换为 CRLF。本次未运行构建或测试。既有 7 项单元测试报告早于本次改动；集成和部署仍未验证。并发分配由 API 端到端测试源码覆盖，PostgreSQL 测试中的条件更新示例仅为顺序操作。
+- **证据与提交**：实现提交 `3355d8ef50f5c2e5af3fb083ecc90d7a5cde2b75fa5e7a76818f2183263a4dea`；变更证据见 [3355d8e.patch](docs/ai4se/commits/3355d8e.patch)。为遵守凭据记录要求，补丁证据中的本地演示和测试默认密码已脱敏。交接文档见 [第二阶段设计与交接](docs/第二阶段设计与交接.md)。
+- **待办**：运行并保存与此提交对应的测试结果；完成真实 PostgreSQL、JMS、API 端到端及 Docker 部署验证；补充正式 OpenAPI 和人工团队审核记录。
+
+
 ### 2026-12-15｜物资登记、库存查询与演示会话
 
 - **目标与交互**　延续平台设计阶段的任务。Codex（GPT-6）实现受组织范围约束的批次登记与查询，提供供方、协调者、受助点角色的演示会话，生成 OpenAPI 接口说明。
@@ -37,38 +127,67 @@
 
 ## 测试与评审
 
+### 2026-12-15｜核实现有测试证据
+
+- **目标**：区分当前应用测试源码、已有单元测试结果与尚未验证的集成环境。
+- **工具或模型**：Codex；具体模型标识未核实。
+- **关键交互**：依据黄奇的进度查询，检查应用测试文件、Surefire 报告和验证脚本；本次未执行测试命令。
+- **AI 贡献与产出**：确认测试源码包含推荐算法和密码单元测试，以及 PostgreSQL 架构、Artemis JMS、API 端到端集成测试；提供已存在结果与未验证事项的状态摘要。
+- **团队决定及原因**：未收到新的测试评审或团队验收决定。
+- **审查与验证**：已有报告显示 7 项单元测试通过，时间为 2026-12-14 23:32。本次没有重跑这些测试。未发现集成测试报告；Docker、真实数据库连接、JMS 消息投递、并发与端到端闭环尚无本次可核验的运行证据。
+- **证据与提交**：`reliefmatch/src/test/java/`、`reliefmatch/scripts/verify.ps1` 和 `reliefmatch/target/surefire-reports/`；实现目录未跟踪，尚无对应测试或实现提交。
+- **待办**：运行并保存单元及集成验证报告，重点覆盖权限、库存并发、幂等重试、取消恢复、消息重复与失败恢复、三角色闭环及干净环境部署；记录人工评审和实际结论。
+
+### 2026-12-15｜完成实现源码静态审查并登记验证状态
+
+- **目标**：检查首版代码与业务基线、已审核设计和现有测试源码的一致性，并记录可以核验的测试边界。
+- **工具或模型**：Codex，具体模型标识未核实；并行子任务分别审查分配与认证权限、推荐算法、消息部署和前端。
+- **关键交互**：用户要求审查源码后提交。审查发现推荐业务日期捕获时点与显示精度细节，以及 PostgreSQL 顺序更新测试名称超出实际覆盖范围，已在提交前修正。
+- **AI 贡献与产出**：完成源码静态复核，修正上述两项设计细节并调整测试方法名。静态审查没有发现所检查核心业务和权限路径中的阻断问题。
+- **团队决定及原因**：用户授权完成代码提交；尚无团队成员对审查结论或首版代码的独立确认。
+- **审查与验证**：已检查需求与供应接口授权、需求和分配数据范围、分配锁和状态转换、幂等记录、推荐排序与统计、Outbox 和 JMS 消费、部署文件、端到端测试源码。既有 Surefire 报告显示推荐 6 项、密码 1 项通过，报告时间为 2026-12-14 23:32，早于本次代码修正；本次没有运行测试。未找到 Failsafe 集成测试报告。`PostgresSchemaIT` 中库存条件更新为同一连接顺序操作；`ApplicationEndToEndIT` 含 8 个并发请求竞争同一库存的场景，但其运行结果待补充。
+- **证据与提交**：实现及部署源码见 `reliefmatch/src/`、`reliefmatch/docker/`、`reliefmatch/scripts/`；测试源码见 `reliefmatch/src/test/java/`；首版实现提交及脱敏变更证据见 `3355d8ef50f5c2e5af3fb083ecc90d7a5cde2b75fa5e7a76818f2183263a4dea` 和 [3355d8e.patch](docs/ai4se/commits/3355d8e.patch)。
+- **待办**：运行单元和 PostgreSQL/JMS/API 集成测试，核对运行日志和失败恢复行为；保存结果并记录团队审核。
+
+### 2026-12-15｜修复验证中发现的运行问题
+
+- **目标**：根据黄奇要求运行构建与测试，修复实际启动和集成验证中发现的阻断问题。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Maven、PowerShell、Docker Compose 及 Docker Desktop。
+- **关键交互**：初次直接调用 `mvn` 时发现 Maven 未加入 PATH，随后使用项目配置的 Maven 3.9.9 路径运行。完整验证先后暴露 WildFly 文件权限、PostgreSQL 驱动模块依赖、匿名健康检查路径、端到端响应解析以及 JMS 会话事务错误；继续修复并重跑验证。端到端通知断言也改为只匹配本轮随机类别，覆盖并发分配的通知。
+- **AI 贡献与产出**：修正 [Dockerfile](reliefmatch/Dockerfile)、PostgreSQL 模块配置、验证脚本、认证过滤器、Outbox/JMS 处理和应用端到端测试。验证脚本现报告 Testcontainers 跳过数量，端到端测试逐项检查本轮通知。
+- **团队决定及原因**：用户要求运行验证并授权修复执行过程中发现的问题；未作出新的业务规则决定，团队成员审查状态未提供。
+- **审查与验证**：最终运行 `reliefmatch/scripts/verify.ps1` 退出码为 0。Maven 编译 47 个应用源码文件和 5 个测试文件，7 项单元测试全部通过。Docker 构建成功，PostgreSQL readiness 与应用 readiness 通过。`ApplicationEndToEndIT` 的 1 项测试通过，实际验证 Compose PostgreSQL、WildFly Artemis 通知、并发分配及本轮 4 条业务通知。独立 `ArtemisJmsIT` 1 项和 `PostgresSchemaIT` 2 项被跳过，Failsafe 原因是 `disabledWithoutDocker is true and Docker is not available`。验证摘要保存于 [2026-12-15 验证记录](docs/ai4se/evidence/2026-12-15-verification.md)。
+- **证据与提交**：代码修复提交 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`；变更见 [a559fbd.patch](docs/ai4se/commits/a559fbd.patch)。构建和集成测试摘要见 [2026-12-15-verification.md](docs/ai4se/evidence/2026-12-15-verification.md)。
+- **待办**：查明 Testcontainers 在当前 Docker Desktop 环境中无法识别 Docker 的原因，并补跑独立 Artemis 与 PostgreSQL 容器测试；记录团队对代码和运行结果的评审。
+
+### 2026-12-15｜诊断 Testcontainers Docker 探测失败
+
+- **目标**：回答黄奇关于 3 项 Testcontainers 测试为何跳过、是否为 Docker 路径缺失的问题。
+- **工具或模型**：Codex；具体模型标识未核实。检查 Docker Desktop 命名管道、本地 Docker CLI、Testcontainers 1.20.6 和 docker-java 3.4.1。
+- **关键交互**：用户询问独立 Testcontainers 用例跳过原因及 Docker 路径。AI 检查 Failsafe 报告、当前 Docker context 和命名管道，并临时强制运行 PostgreSQL 容器测试、打开 Testcontainers 日志。
+- **AI 贡献与产出**：确认各 Docker 命名管道均存在，且 Docker CLI 可通过它们读取 Docker 信息。Java 探测策略连接后收到 HTTP 400 和空的 Docker `Info` 数据，响应标签指向 Docker Desktop `docker_cli` 代理。该证据排除了路径不存在，具体代理与 docker-java 互操作原因仍未确认。
+- **团队决定及原因**：本次未作出团队实现决定。临时强制测试和日志依赖已撤销，没有保留应用源码改动。
+- **审查与验证**：Failsafe 原报告的跳过原因是 `disabledWithoutDocker is true and Docker is not available`。强制运行进一步显示 `EnvironmentAndSystemPropertyClientProviderStrategy` 和 `NpipeSocketClientProviderStrategy` 均在 Docker `/info` 探测中收到 HTTP 400。Docker CLI 可通过当前 Desktop Linux context 和 `docker_engine` 管道成功访问 Docker。诊断没有确认 HTTP 400 的更深层来源。
+- **证据与提交**：诊断摘要见 [Testcontainers 诊断记录](docs/ai4se/evidence/2026-12-15-testcontainers-diagnosis.md)，先前构建和应用端到端验证见 [验证记录](docs/ai4se/evidence/2026-12-15-verification.md)。相关应用代码提交为 `a559fbd5363e39c5f2c27b3272f20cad702e5946ea6f8ffe7835f9dff5645ed4`；本次诊断未产生应用代码提交。
+- **待办**：核对 Docker Desktop 与 Testcontainers/docker-java 的命名管道兼容性，找到能为 Java Docker 客户端返回有效 Engine API 响应的端点后重跑 3 个用例。
+
 ### 2026-12-15｜数据库、消息与 HTTP 集成验证
 
 - **目标与交互**　用户要求减少本机负载，并指定可用的外部服务器。Codex（GPT-6）停止本次本地容器，在远端隔离目录中使用独立凭据运行 Java 21、WildFly 与 PostgreSQL。远端采用原生进程，Compose 流水线另行验证。
 - **结果与证据**　25 个单元测试通过。实测角色与组织隔离、库存约束、并发登记、JMS 收发、重启持久化和数据库恢复。见 [验证记录](docs/ai4se/evidence/platform-checks.md)、[集成脚本](scripts/integration.sh) 和 [9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f](docs/ai4se/commits/9e062b9.patch)。
 - **决定与待办**　用户授权发起评审，尚待队友审查代码及测试。分配并发控制、Outbox 重试、通知幂等及完整界面联调由相关模块接入后验证。
 
-## 交付
+### 2026-12-16｜验证并修复 Testcontainers Engine API 兼容性
 
-### 2026-12-14｜关联项目 GitHub 仓库
+- **目标**：同步仓库主分支并重跑 Java 客户端对 Docker Desktop 命名管道的探测，确认 3 项独立容器测试的跳过原因。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、Docker Desktop 4.99.0、Docker Engine 29.9.3、Testcontainers 和 docker-java。
+- **关键交互**：黄奇先要求“同步仓库main分支，再跑一次Java 客户端与 Docker Desktop 管道的探测交互”。AI 获取远端后发现没有 `main`，默认分支为 `master`。当时远端 `master` 为 `6cd07db`，本地分支领先 9 个提交、落后 12 个提交。首次合并操作被自动审批器拒绝，原因是工作区有未提交的依赖试验且远端包含大量源码变更。黄奇随后明确授权“合并master后推送到远程仓库”。已建立 `codex/pre-sync-master-20261216` 作为操作前本地备份，并按授权继续同步。合并前审查确认仅 `AI4SE.md` 有文本冲突，保留了两侧记录并合并内容。
+- **AI 贡献与产出**：对照 Testcontainers 1.20.6 和 1.21.4 的 Java 探测请求，确认原版本的 docker-java 3.4.1 请求 Engine API v1.32，而本机 Engine 最低支持 v1.40；HTTP 400 由 API 版本低于服务端下限导致。Testcontainers 1.21.4 使用 docker-java 3.4.2 并请求 v1.44，探测成功。将 `reliefmatch/pom.xml` 的 Testcontainers 版本更新到 1.21.4，并修正 `PostgresSchemaIT` 在 JDBC autocommit 开启时调用 rollback 的测试缺陷。更新 [第二阶段设计与交接](docs/第二阶段设计与交接.md)，新增 [兼容性验证记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。
+- **团队决定及原因**：本次没有新的业务规则决定。版本更新和测试代码修正来自实测结果，尚无团队其他成员的复审记录。黄奇已明确授权将本地 `master` 与远端默认分支合并并推送。
+- **审查与验证**：本地 Docker Engine 为 29.9.3，报告 API 1.56、最低 1.40。Docker Desktop 当时未运行，启动后受限进程无法访问命名管道，故 Docker CLI 与 Maven 容器测试在提升权限下执行。在相同 Docker Desktop endpoint 下，Testcontainers 1.20.6 请求 `/v1.32/info` 并收到 HTTP 400；1.21.4 请求 `/v1.44/_ping` 和 `/v1.44/info` 并收到 HTTP 200，且成功启动 PostgreSQL。运行 `mvn -B -Pintegration-tests -Dit.test=PostgresSchemaIT,ArtemisJmsIT verify` 成功，7 项单元测试、1 项 Artemis 测试和 2 项 PostgreSQL 测试全部通过，零跳过。使用验证脚本的 `docker_engine` 别名复跑 PostgreSQL 测试也通过。合并后 `mvn -B clean verify` 成功。Linux Python 3.13 容器中 4 项交付测试全部通过。Docker Compose 集成脚本先因 Windows 主机缺少 `python3` 命令未进入 HTTP 检查，添加临时兼容函数后发现 shell 内脚本 CRLF 导致 JMS `set -o pipefail` 解析失败；仓库增加 `*.sh text eol=lf` 后完整重跑通过，覆盖 5 组 HTTP 检查、JMS 收发、容器重建与重启后库存持久化。合并和证据提交已推送，远端 `master` 已核实为 `3eef61d`。该提交的 GitHub Actions 部署规则测试通过，但 Compose 验证步骤失败。新检出环境没有 `target/`，导致 WAR 导出目标父目录不存在；临时 `docker cp` 复现退出码 1。脚本已增加 `mkdir -p target`，在无 `target/` 的干净源码归档中以 `EXPORT_WAR=true` 完整重跑并成功导出 WAR；修复提交为 `92b41b675dba7e3894dc53fdd04413e5eb8489ef6ebc11419f59b2325722c585`，变更见 [92b41b6.patch](docs/ai4se/commits/92b41b6.patch)；[GitHub Actions 运行 49746278813](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49746278813) 在提交 `38b3d2c` 上通过，verify、制品检查与自动部署步骤均成功。
+- **证据与提交**：Testcontainers 修复提交为 `77aaef3`，脱敏变更见 [77aaef3.patch](docs/ai4se/commits/77aaef3.patch)。合并提交为 `d30488be7d7e696cda61cee5300a8b9d565a5918390af22ec8e18a8dc29e556b`，相对合并前本地分支的变更见 [d30488b.patch](docs/ai4se/commits/d30488b.patch)。诊断摘要见 [2026-12-16 Testcontainers 兼容性记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。集成验证日志见 [首次重跑](docs/ai4se/evidence/2026-12-16-integration-rerun.log)、[Windows 命令适配重跑](docs/ai4se/evidence/2026-12-16-integration-windows-rerun.log)、[LF 修正后通过的重跑](docs/ai4se/evidence/2026-12-16-integration-lf-rerun.log) 和 [干净目录 WAR 导出重跑](docs/ai4se/evidence/2026-12-16-integration-export-clean-rerun.log)。验证摘要见 [合并验证记录](docs/ai4se/evidence/2026-12-16-merge-verification.md)。初次推送触发的 [GitHub Actions 运行](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49742515679)失败；修复后提交 `38b3d2c` 的 [Actions 运行](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49746278813)全流程通过。
+- **待办**：后续由团队继续审查实现并完成正式接口契约和 OpenAPI 文档。
 
-- **目标**：将当前项目工作区与用户指定的 GitHub 仓库关联并同步。
-- **工具或模型**：Codex。具体模型标识未在本次记录中确认。
-- **关键交互**：用户提供 GitHub 仓库地址并要求关联当前工作区。AI 检查后发现当前工作区尚未初始化为 Git 仓库，远端仓库公开且尚无提交，随后准备初始化仓库并同步文件。
-- **AI 贡献与产出**：检查本地 Git 状态与远程引用，初始化仓库并处理首次同步中发现的对象格式不一致。远程使用 SHA-256，最初建立的 SHA-1 Git 历史保留在本地备份中。
-- **团队决定及原因**：用户指定远程仓库；仓库地址为 https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform 。
-- **审查与验证**：通过 `git status` 确认操作前当前目录尚未初始化 Git，通过远程引用和仓库信息检查确认远端原为空且公开。首次 SHA-256 提交已通过 SSH 推送，Git 显示本地 `master` 跟踪 `origin/master`。
-- **证据与提交**：首次提交 `b8e137c0894f5a3053853859a5a362f834710c44960d3c7e0f6d581c2723dc8f`；提交变更见 [b8e137c.patch](docs/ai4se/commits/b8e137c.patch)。
-- **待办**：后续阶段继续补充对应的提交及验证证据。
-
-### 2026-12-15｜平台联调交付与演示准备
-
-- **目标与交互**　用户选择“推送独立分支，开一个 PR 供队友评审”。Codex（GPT-6）将平台、物资模块与验证脚本提交至 `platform/supply-batches`，发起 [PR #1](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/1)，并准备[英文演示提纲](docs/platform-demo.md)。
-- **交付与验证**　[运行说明和演示检查清单](README.md)、[CI 配置](.github/workflows/verify.yml)及集成脚本对应提交 [9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f](docs/ai4se/commits/9e062b9.patch)。[GitHub Actions 验证](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49471789269/job/152293692486)通过。日志确认 25 个单元测试通过、容器健康、权限与物资测试通过、JMS 消息收发成功、容器重建后库存一致，退出时已清理测试卷。
-- **团队决定**　已按用户授权提交评审，团队验收与现场排练待完成。
-
-### 2026-12-15｜课程演示服务与自动发布
-
-- **目标与交互**　用户认可合并到 `master` 后自动测试、构建镜像和发布的方案。最初选择独立域名，解析生效后遇到备案拦截，改用公网 IP。用户确认“用 cannlab 跑应用，阿里云只做入口”。Codex（GPT-6）核对主机权限、网络和应用生命周期，按这一分工配置 HTTPS 入口、受限 SSH 转发和应用发布。
-- **设计与实施**　GitHub Actions 构建镜像，完成集成测试和容器重建后提取同一份 WAR。演示机以普通用户运行 Java 21、WildFly 和 PostgreSQL。接收程序核对工作流来源、测试结果、产物摘要与当前 `master` 提交，健康检查通过后切换版本。见 [发布流程](.github/workflows/verify.yml)、[接收程序与测试](deploy/demo) 和 [运行说明](README.md)。
-- **验证与取舍**　单机预览期间出现持续的内存和磁盘等待，已有站点请求超时。停止该预览并保留数据卷后，原站点在服务器内恢复响应。[272 MiB 容器试验](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49475055328)在启动时终止。采用独立应用主机后，[标准配置复测](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49476285407)通过。公网验证覆盖证书、接口文档、四种账号的会话与访问权限。浏览器实测登录、查库存和退出。受限 SSH 入口拒绝了 PR 包，手动切换已验证的预览包后健康检查通过。失败回滚已通过模拟测试。
-- **证据与提交**　[5eced1b5d59327abc8b9dfe641e24058f85b11822c6f3dbbd13da269ba941fd6](docs/ai4se/commits/5eced1b.patch) 包含制品交付流程，[80c5e26fe9d977d1c5746f7ac13584b58711f630f5a44a51f57227873a8efcab](docs/ai4se/commits/80c5e26.patch) 包含发布来源校验和回滚测试。[GitHub Actions](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49477156066) 的 25 个 Java 测试、4 个发布测试、Compose 集成测试和 WAR 校验通过。
-- **团队决定与待办**　用户授权开放演示入口和自动发布。PR 由队友评审，首次 `master` 推送触发的完整发布与团队验收待验证。实验容器重建后需要恢复服务进程。
 
 ### 2026-12-15｜项目定位与个人分工说明
 
@@ -118,3 +237,75 @@
 - **目标与交互**　用户要求将项目代码推送到 GitHub 仓库。Codex（GPT-6）核对了远端和待提交改动，选用 `frontend/bilingual-console` 交付分支，保留主分支和线上演示站现状。
 - **产出与验证**　分支包含交互式工作台（基线实现提交 `a8ae48d`）、中英切换、精简布局及词条检查。此次交付前，两个前端脚本的语法检查、三项双语测试、四项发布逻辑测试均通过。完整容器集成与远端持续集成未在本次本地检查中运行。
 - **证据与待办**　验证入口见 [双语测试](scripts/check-i18n.mjs)、[发布测试](deploy/demo/test_delivery.py) 与 [工作流](.github/workflows/verify.yml)。本条随界面改动一并提交。团队复核及上线待确认。
+
+### 2026-12-17｜复核业务可靠性并修复 Outbox 租约终态
+
+- **阶段**：测试与评审、实施。
+- **目标**：黄奇要求“继续推进我的任务”。根据其核心业务主责，继续检查 `reliefmatch/` 子项目的授权、库存事务、推荐、幂等、JMS 与 Outbox 失败路径，并推进可独立修复事项。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、Docker Desktop 4.99.0、Docker Engine 29.9.3、PostgreSQL Testcontainers。
+- **关键交互**：独立静态审查指出消费者缺少显式 JMS commit 及 Outbox 最终租约可能滞留两项候选问题。核对 Jakarta Messaging 3.1 规范后，确认前一项在当前代码中不是缺陷：`JmsNotificationPoller.poll()` 的 `@TransactionAttribute(REQUIRED)` 使新建 JMS session 加入活动 JTA 事务，session mode 参数被忽略，成功返回时由容器提交；失败时回滚。未向消费者添加不适用的显式 `commit()`。规范见 [Jakarta Messaging 3.1 §12.3](https://jakarta.ee/specifications/messaging/3.1/jakarta-messaging-spec-3.1.html)。
+- **AI 贡献与产出**：`OutboxDispatcher` 在事务内回收租约过期且 `attempt_count >= 8` 的 `SENDING` 记录，将其标记为 `FAILED` 并释放租约。这样恢复进程不会一直遗漏最终尝试后崩溃的记录。新增 `OutboxDispatcherIT`，覆盖最终尝试过期后转为 `FAILED`，并验证有效租约和仍可重试的过期租约保持原状态。更新第二阶段交接记录与本业务接口草案的实现状态说明。
+- **团队决定及原因**：修复只落实代码已声明的最多 8 次投递策略，不改变业务规则。独立代码复核确认实现与重试逻辑和 schema 一致，同时指出租约超时本身不能证明旧 worker 已停止。第 8 次慢发送可能在记录被标为 `FAILED` 后才完成，租约续期或 fencing 仍待评估。消费者使用 `(event_id, recipient_id)` 唯一约束保持通知写入幂等。未收到团队成员对实现或接口契约的独立评审。
+- **审查与验证**：复核需求组织隔离、需求与批次访问范围、分配仅限协调者、创建事务中的需求和批次锁顺序、幂等重放、取消回补、比较使用同一快照和稳定排序。完整运行 `mvn -B -Pintegration-tests verify` 前，曾单独运行 Maven 而未先启动 Compose，导致 `ApplicationEndToEndIT` 在连接 `localhost:8080` 时失败；按 `reliefmatch/scripts/verify.ps1` 的先启动 Compose 步骤重跑后构建成功。7 项单元测试和 5 项集成测试全部通过，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis 1 项、Outbox PostgreSQL 1 项及数据库结构 2 项。根目录 GitHub Actions 只验证根 Maven 项目，不覆盖此次 `reliefmatch/` 改动。JTA/JMS 与租约验证说明见[业务可靠性记录](docs/ai4se/evidence/2026-12-17-outbox-recovery.md)。
+- **证据与提交**：实现与集成测试提交为 `a6e3e7d6de150acdb3513aa891bbc9d7d9a09cee74b65762373602ce1f853ad8`，变更快照见 [a6e3e7d.patch](docs/ai4se/commits/a6e3e7d.patch)。文档校正提交为 `007be7c81389c5b44b1275d22a8cbfdcfc24cf5ab1d28426e1cc396fce6cc16d`，后续记录与租约说明提交为 `51a1912` 和 `b05980c`。这些提交已推送至 `origin/master`。GitHub Actions 运行 [49986302936](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49986302936) 在 `007be7c` 上通过；运行 [49986807212](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49986807212) 在 `51a1912` 上于根项目 Compose 验证步骤失败，日志下载接口返回需要仓库管理员权限，具体原因未核实；运行 [49987081919](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49987081919) 在 `b05980c` 上全流程通过，包括 `ROOT.war` 制品检查和演示服务器自动部署。以上工作流只构建和部署根目录 WAR，不验证或部署 `reliefmatch/`。测试和复核摘要见[业务可靠性记录](docs/ai4se/evidence/2026-12-17-outbox-recovery.md)。
+- **待办**：由队友评审 Outbox 恢复及测试，并评估租约续期或 fencing，处理过期后仍活动的慢发送者。团队还需确认根目录应用与 `reliefmatch/` 应用的长期关系、正式 API 契约及 OpenAPI；Q09 环境/成员计划仍待李胤龙确认，Q10 成员官方英文姓名和学号等仍待核实。
+## 交付
+
+### 2026-12-14｜关联项目 GitHub 仓库
+
+- **目标**：将当前项目工作区与用户指定的 GitHub 仓库关联并同步。
+- **工具或模型**：Codex。具体模型标识未在本次记录中确认。
+- **关键交互**：用户提供 GitHub 仓库地址并要求关联当前工作区。AI 检查后发现当前工作区尚未初始化为 Git 仓库，远端仓库公开且尚无提交，随后准备初始化仓库并同步文件。
+- **AI 贡献与产出**：检查本地 Git 状态与远程引用，初始化仓库并处理首次同步中发现的对象格式不一致。远程使用 SHA-256，最初建立的 SHA-1 Git 历史保留在本地备份中。
+- **团队决定及原因**：用户指定远程仓库；仓库地址为 https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform 。
+- **审查与验证**：通过 `git status` 确认操作前当前目录尚未初始化 Git，通过远程引用和仓库信息检查确认远端原为空且公开。首次 SHA-256 提交已通过 SSH 推送，Git 显示本地 `master` 跟踪 `origin/master`。
+- **证据与提交**：首次提交 `b8e137c0894f5a3053853859a5a362f834710c44960d3c7e0f6d581c2723dc8f`；提交变更见 [b8e137c.patch](docs/ai4se/commits/b8e137c.patch)。
+- **待办**：后续阶段继续补充对应的提交及验证证据。
+
+### 2026-12-16｜合并远端 master 并推送
+
+- **目标**：按黄奇授权将本地 `master` 合并到远端 `origin/master` 并推送。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Docker Desktop、GitHub Actions 和 Maven。
+- **关键交互**：仓库默认分支为 `master`，远端初始提交为 `6cd07db`。用户明确授权“合并master后推送到远程仓库”。在 `AI4SE.md` 合并两侧记录后创建合并提交，并将合并及验证证据推送。
+- **AI 贡献与产出**：将远端平台、物资服务、部署和 CI 源码与本地 Testcontainers 修复合并。修复 Windows 检出后 shell 脚本 CRLF 导致 JMS 探测失败的问题。首次远端验证发现干净 runner 没有 `target/`，WAR 导出会因目标目录不存在失败；`scripts/integration.sh` 现于导出前创建该目录。
+- **团队决定及原因**：合并与推送依照黄奇明确授权执行；没有新增业务规则决定。
+- **审查与验证**：合并前根项目 Maven 构建、4 项 Linux Python 测试及 Docker Compose HTTP/JMS/持久化集成通过。首次推送触发的 Actions 运行中部署规则测试通过、Compose 步骤失败；通过公开工作流元数据及本地 `docker cp` 复现定位为缺少导出父目录。修改后在没有 `target/` 的干净源码归档中以 `EXPORT_WAR=true` 全流程通过并导出 WAR。修复提交 `92b41b6` 推送后，Actions 的验证、制品检查和自动部署步骤全部成功。
+- **证据与提交**：合并提交 `d30488be7d7e696cda61cee5300a8b9d565a5918390af22ec8e18a8dc29e556b`，变更快照为 [d30488b.patch](docs/ai4se/commits/d30488b.patch)。AI4SE 证据提交 `3eef61d` 已推送，远端 `master` 核验为 `3eef61d7538316cc09cc4d2000c1f1fd6987baedccd8e9dfac3fee0fc9c29e75`。失败的 [首次 GitHub Actions 运行](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49742515679)、通过的 [修复后运行](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49746278813)、WAR 导出复测及修复提交 [92b41b6.patch](docs/ai4se/commits/92b41b6.patch) 见 [合并验证记录](docs/ai4se/evidence/2026-12-16-merge-verification.md) 及相关日志。`origin/master` 最终核验为 `38b3d2cbe0ae378463ca224322886da1ea08023c0682c17d03522a8609ae3d40`。
+- **待办**：后续由团队审查实现，完成正式接口契约与 OpenAPI 文档，并跟进部署后环境健康状态。
+
+### 2026-12-15｜平台联调交付与演示准备
+
+- **目标与交互**　用户选择“推送独立分支，开一个 PR 供队友评审”。Codex（GPT-6）将平台、物资模块与验证脚本提交至 `platform/supply-batches`，发起 [PR #1](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/1)，并准备[英文演示提纲](docs/platform-demo.md)。
+- **交付与验证**　[运行说明和演示检查清单](README.md)、[CI 配置](.github/workflows/verify.yml)及集成脚本对应提交 [9e062b9769f353154fed6138fe91e0b0b835584f8a3a90f35aadd6b94012279f](docs/ai4se/commits/9e062b9.patch)。[GitHub Actions 验证](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49471789269/job/152293692486)通过。日志确认 25 个单元测试通过、容器健康、权限与物资测试通过、JMS 消息收发成功、容器重建后库存一致，退出时已清理测试卷。
+- **团队决定**　已按用户授权提交评审，团队验收与现场排练待完成。
+
+### 2026-12-15｜课程演示服务与自动发布
+
+- **目标与交互**　用户认可合并到 `master` 后自动测试、构建镜像和发布的方案。最初选择独立域名，解析生效后遇到备案拦截，改用公网 IP。用户确认“用 cannlab 跑应用，阿里云只做入口”。Codex（GPT-6）核对主机权限、网络和应用生命周期，按这一分工配置 HTTPS 入口、受限 SSH 转发和应用发布。
+- **设计与实施**　GitHub Actions 构建镜像，完成集成测试和容器重建后提取同一份 WAR。演示机以普通用户运行 Java 21、WildFly 和 PostgreSQL。接收程序核对工作流来源、测试结果、产物摘要与当前 `master` 提交，健康检查通过后切换版本。见 [发布流程](.github/workflows/verify.yml)、[接收程序与测试](deploy/demo) 和 [运行说明](README.md)。
+- **验证与取舍**　单机预览期间出现持续的内存和磁盘等待，已有站点请求超时。停止该预览并保留数据卷后，原站点在服务器内恢复响应。[272 MiB 容器试验](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49475055328)在启动时终止。采用独立应用主机后，[标准配置复测](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49476285407)通过。公网验证覆盖证书、接口文档、四种账号的会话与访问权限。浏览器实测登录、查库存和退出。受限 SSH 入口拒绝了 PR 包，手动切换已验证的预览包后健康检查通过。失败回滚已通过模拟测试。
+- **证据与提交**　[5eced1b5d59327abc8b9dfe641e24058f85b11822c6f3dbbd13da269ba941fd6](docs/ai4se/commits/5eced1b.patch) 包含制品交付流程，[80c5e26fe9d977d1c5746f7ac13584b58711f630f5a44a51f57227873a8efcab](docs/ai4se/commits/80c5e26.patch) 包含发布来源校验和回滚测试。[GitHub Actions](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49477156066) 的 25 个 Java 测试、4 个发布测试、Compose 集成测试和 WAR 校验通过。
+- **团队决定与待办**　用户授权开放演示入口和自动发布。PR 由队友评审，首次 `master` 推送触发的完整发布与团队验收待验证。实验容器重建后需要恢复服务进程。
+
+### 2026-12-17｜评估慢发送者并补充 Outbox fencing
+
+- **阶段**：测试与评审、实施。
+- **目标**：黄奇要求评估慢发送者在租约过期后完成发送造成的状态差异，并继续完成后续工作。目标是确认当前 owner fencing 是否有效，处理租约过期窗口，并验证不会由旧 worker 迟到写回覆盖新状态。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、Docker Desktop、Docker Engine 29.9.3、PostgreSQL Testcontainers 和 GitHub Actions。
+- **关键交互**：代码复核确认 `lease_owner` 的 UUID 已是数据库 fencing token，但原有完成更新只校验 owner，租约过期后到重新认领前仍存在迟到写回窗口。评估了租约续期、lease generation 和有效租约条件。决定先在 `markSent`、`markFailure` 中同时校验 owner 与 `lease_until > clock_timestamp()`，并将认领和终态回收的时间比较改为数据库实时时钟。未在 EJB 中创建自建心跳线程，因为同步 JMS 发送期间无法安全续租，续租也不能消除 JMS 与数据库之间的崩溃窗口。
+- **AI 贡献与产出**：保留现有 UUID owner fencing，补充有效租约 fencing 条件和 package-private SQL helper。新增集成测试，模拟旧 owner、被重新认领的记录和已过期记录。更新慢发送者状态差异、至少一次投递、消费者幂等、租约续期取舍和后续未知投递状态决策的证据记录。
+- **团队决定及原因**：用户已授权继续推进实现和验证。本次没有新增业务状态或租约续期机制，避免在未确认 API、界面和运维流程前扩大业务范围。独立代码审查认为现有 owner token 可作为 fencing，重复 JMS 仍可能发生，通知唯一约束可以吸收重复写入。团队其他成员尚未提供独立评审结论。
+- **审查与验证**：新增 Outbox fencing 测试通过。按 `reliefmatch/scripts/verify.ps1` 完整运行，7 项单元测试和 6 项集成测试全部通过，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis JMS 1 项、Outbox 2 项和数据库结构 2 项。根目录 Actions 不覆盖 `reliefmatch/`，本次嵌套项目结果以本地日志为准。
+- **证据与提交**：实现提交为 `533c4b5b1f00f969f98f75c8cd5c799e56041760f51f3a205338c55172cae7a3`，变更快照见 [533c4b5.patch](docs/ai4se/commits/533c4b5.patch)。验证日志见 [lease-fencing-verify.log](docs/ai4se/evidence/2026-12-17-lease-fencing-verify.log)，评估与测试说明见 [慢发送者 fencing 验证记录](docs/ai4se/evidence/2026-12-17-lease-fencing.md)。推送后 [GitHub Actions 运行 50095201718](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50095201718) 的根项目验证和制品检查通过，演示服务器部署步骤失败。公开元数据未提供部署失败原因，本次 `reliefmatch/` 本地验证不受该步骤影响。
+- **待办**：团队评估是否需要 `DELIVERY_UNKNOWN`、人工核对与重放，或容器托管的租约续期。继续确认根目录应用和 `reliefmatch/` 的长期关系、正式 API/OpenAPI、Q09 和 Q10 信息。
+
+### 2026-12-18｜汇报整体进展与未覆盖范围
+
+- **阶段**：测试与评审、交付规划。
+- **目标**：黄奇要求汇报项目整体进展，并列出尚未实现的功能和未运行的测试。盘点两个独立 Maven WAR 项目，区分已实现且有证据、实现但未充分覆盖、设计待定和环境未覆盖事项。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、PowerShell、源码检索、Maven 报告和既有 GitHub Actions 元数据。
+- **AI 贡献与产出**：核对根项目 README、`reliefmatch/README.md`、API 源码、设计文档、问题清单、测试报告和 CI 配置。形成 [项目整体进展与未完成项](docs/ai4se/evidence/2026-12-18-project-progress.md)。确认 `reliefmatch/` 核心业务已实现并通过 7 项单元测试和 6 项集成测试，根目录 CI 不覆盖该子项目。
+- **团队决定及原因**：用户要求继续推进并获取整体状态。本次没有改变业务规则。正式 OpenAPI、两个应用长期关系、未知投递处理、人工重放、租约续期、Q09 和 Q10 仍待团队确认。
+- **审查与验证**：当前 `master` 与 `origin/master` 一致且工作区干净。最近 `reliefmatch/scripts/verify.ps1` 报告 7 项单元测试、6 项集成测试全部通过，零失败、零错误、零跳过。未重新运行测试，本次结果依据现有报告和已核对的源码、配置及 CI 元数据。
+- **证据与提交**：盘点报告见 [2026-12-18-project-progress.md](docs/ai4se/evidence/2026-12-18-project-progress.md)。本次记录提交为 `1976d8ebf6a6b322ff39d1773f591589a8e108694b0733d12fd85141d0139ad4`，已推送至 `origin/master`。
+- **待办**：确认正式 API/OpenAPI 和应用关系，补充 `reliefmatch/` 独立 CI，实施消息故障恢复、推荐边界、跨行不变量和稳定性专项测试。

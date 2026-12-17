@@ -1,0 +1,2555 @@
+commit 3355d8ef50f5c2e5af3fb083ecc90d7a5cde2b75fa5e7a76818f2183263a4dea
+Author:     Keith-hq <2451914@tongji.edu.cn>
+AuthorDate: Tue Dec 15 11:37:57 2026 +0800
+Commit:     Keith-hq <2451914@tongji.edu.cn>
+CommitDate: Tue Dec 15 11:37:57 2026 +0800
+
+    feat: add ReliefMatch application implementation
+
+diff --git a/reliefmatch/.dockerignore b/reliefmatch/.dockerignore
+new file mode 100644
+index 0000000..ad86a44
+--- /dev/null
++++ b/reliefmatch/.dockerignore
+@@ -0,0 +1,3 @@
++.git/
++.idea/
++*.log
+diff --git a/reliefmatch/.gitignore b/reliefmatch/.gitignore
+new file mode 100644
+index 0000000..8b9965d
+--- /dev/null
++++ b/reliefmatch/.gitignore
+@@ -0,0 +1 @@
++/target/
+diff --git a/reliefmatch/Dockerfile b/reliefmatch/Dockerfile
+new file mode 100644
+index 0000000..4011101
+--- /dev/null
++++ b/reliefmatch/Dockerfile
+@@ -0,0 +1,11 @@
++FROM quay.io/wildfly/wildfly:42.0.1.Final-jdk21
++USER root
++RUN mkdir -p /opt/jboss/wildfly/modules/org/postgresql/main
++COPY target/driver/postgresql.jar /opt/jboss/wildfly/modules/org/postgresql/main/postgresql.jar
++COPY docker/postgresql-module.xml /opt/jboss/wildfly/modules/org/postgresql/main/module.xml
++COPY docker/configure-wildfly.cli /opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli
++COPY --chown=jboss:root target/reliefmatch.war /opt/jboss/wildfly/standalone/deployments/reliefmatch.war
++RUN /opt/jboss/wildfly/bin/jboss-cli.sh --file=/opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli && chmod -R g+rwX /opt/jboss/wildfly/standalone
++USER jboss
++EXPOSE 8080
++CMD ["/opt/jboss/wildfly/bin/standalone.sh", "-c", "standalone-full.xml", "-b", "0.0.0.0"]
+diff --git a/reliefmatch/README.md b/reliefmatch/README.md
+new file mode 100644
+index 0000000..44ae7a7
+--- /dev/null
++++ b/reliefmatch/README.md
+@@ -0,0 +1,54 @@
++# ReliefMatch
++
++Jakarta EE emergency supply and demand coordination demo. The application provides role-scoped demand and supply APIs, a globally sorted recommendation preview, allocation transactions, cancellation, Outbox/JMS notifications, and a small browser interface.
++
++## Requirements
++
++- Docker Desktop with its Linux container engine running
++- Java 21
++- Maven 3.9.9 or later
++
++The container build uses WildFly 42.0.1.Final on Java 21 with `standalone-full.xml`, PostgreSQL 16, and the WildFly Artemis messaging subsystem. The server provides Jakarta EE 11 while the application compiles against Jakarta EE 10 APIs. The implementation uses the compatible Jakarta APIs available on both. Credentials in this document and Compose defaults are for local coursework demonstrations only.
++
++## Start the platform
++
++From this directory first run `mvn -B clean package`, then run `docker compose up --build -d --wait`. Check `docker compose ps` and `docker compose logs -f app`. Open [http://localhost:8080/reliefmatch](http://localhost:8080/reliefmatch). The readiness endpoint checks the live PostgreSQL datasource at [http://localhost:8080/reliefmatch/api/health/ready](http://localhost:8080/reliefmatch/api/health/ready). The demo clock defaults to the fixed date `2026-12-14` for reproducibility. Set `BUSINESS_DATE` to another ISO date when preparing a different exercise. The default should be updated when the course demonstration date changes.
++
++The application applies versioned SQL migrations on startup and inserts synthetic organizations, one demand and one supply batch. Demo accounts are `coord-demo`, `shelter-demo`, and `supplier-demo`. The local-only default password is `[REDACTED-DEMO-PASSWORD]`. Override it on first database initialization with `DEMO_PASSWORD`. Do not use demo credentials or the Compose database password outside a local isolated demo. After changing `DEMO_PASSWORD`, remove the old demo database volume before first startup so existing account hashes are replaced.
++
++Log in with `POST /reliefmatch/api/auth/login` and a JSON body such as:
++
++```json
++{"username":"coord-demo","password":"[REDACTED-DEMO-PASSWORD]"}
++```
++
++Use the returned `accessToken` as `Authorization: Bearer <token>`. Tokens are random, expire after eight hours, are stored as SHA-256 hashes, and can be revoked with `POST /reliefmatch/api/auth/logout`. Passwords use PBKDF2-HMAC-SHA256 with individual random salts. The demonstration Compose port is plain HTTP. Use TLS and a secret manager before exposing any deployment beyond a local demo.
++
++## Core API
++
++All endpoints are under `/reliefmatch/api`.
++
++| Method | Path | Purpose |
++| --- | --- | --- |
++| POST | `/auth/login` | Create an eight-hour bearer session |
++| POST | `/auth/logout` | Revoke the current session |
++| GET, POST | `/demands` | Role-scoped demand list and creation |
++| GET, POST | `/supplies` | Role-scoped batch list and supplier registration |
++| POST | `/recommendations/preview` | Globally simulate all open demands using one weight profile |
++| POST | `/recommendations/compare` | Compare both profiles from the same database snapshot |
++| GET, POST | `/allocations` | List allocations or confirm with an `idempotencyKey` |
++| PATCH | `/allocations/{id}/status` | Advance or cancel an allocation |
++| GET | `/notifications` | List the current user's notifications |
++| PATCH | `/notifications/{id}/read` | Mark a notification read |
++
++Errors use `{ "code", "message", "requestId" }`. The request ID is per HTTP request. `idempotencyKey` is a separate client-generated business key for allocation retries. Quantities are positive integers. All allocation confirmation paths lock demand then batch, re-check current stock/gap and update both in one transaction. Cancellation locks allocation, demand, then batch and restores exactly once.
++
++## Automated tests
++
++Run `mvn test` for unit tests. This compiles the application and runs the pure recommendation and password tests. Start Docker Desktop and run `./scripts/verify.ps1` in PowerShell for the complete verification workflow. It runs Maven unit tests, starts PostgreSQL and WildFly, runs PostgreSQL schema and constraint tests, JMS container tests, and API end-to-end tests for permissions, recommendation, idempotency, concurrent stock protection, state changes, cancellation, and notification delivery. Integration tests are in `src/test/java` and are tagged `integration`.
++
++Integration results require a working Docker daemon and are not inferred from a successful compile or unit test run. Testcontainers uses isolated disposable PostgreSQL and Artemis containers. End-to-end tests target the Compose application and use unique data per run.
++
++## Stop services
++
++Run `docker compose down`. This stops the containers and retains the PostgreSQL named volume. `docker compose down -v` deletes the local demo database and its data.
+diff --git a/reliefmatch/docker-compose.yml b/reliefmatch/docker-compose.yml
+new file mode 100644
+index 0000000..b6ef781
+--- /dev/null
++++ b/reliefmatch/docker-compose.yml
+@@ -0,0 +1,37 @@
++name: reliefmatch
++services:
++  postgres:
++    image: postgres:16.6-alpine
++    environment:
++      POSTGRES_DB: reliefmatch
++      POSTGRES_USER: reliefmatch
++      POSTGRES_PASSWORD: ${DB_PASSWORD:-[REDACTED-LOCAL-DB-PASSWORD]}
++    ports:
++      - "127.0.0.1:5432:5432"
++    volumes:
++      - pgdata:/var/lib/postgresql/data
++    healthcheck:
++      test: ["CMD-SHELL", "pg_isready -U reliefmatch -d reliefmatch"]
++      interval: 5s
++      timeout: 3s
++      retries: 20
++  app:
++    build:
++      context: .
++      dockerfile: Dockerfile
++    environment:
++      DB_PASSWORD: ${DB_PASSWORD:-[REDACTED-LOCAL-DB-PASSWORD]}
++      DEMO_PASSWORD: ${DEMO_PASSWORD:-[REDACTED-DEMO-PASSWORD]}
++      BUSINESS_DATE: ${BUSINESS_DATE:-2026-12-14}
++    ports:
++      - "8080:8080"
++    depends_on:
++      postgres:
++        condition: service_healthy
++    healthcheck:
++      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/reliefmatch/api/health/ready || exit 1"]
++      interval: 15s
++      timeout: 5s
++      retries: 20
++volumes:
++  pgdata:
+diff --git a/reliefmatch/docker/configure-wildfly.cli b/reliefmatch/docker/configure-wildfly.cli
+new file mode 100644
+index 0000000..cbc98e8
+--- /dev/null
++++ b/reliefmatch/docker/configure-wildfly.cli
+@@ -0,0 +1,6 @@
++embed-server --server-config=standalone-full.xml
++/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql,driver-class-name=org.postgresql.Driver)
++/subsystem=datasources/data-source=ReliefMatchDS:add(jndi-name=java:jboss/datasources/ReliefMatchDS,driver-name=postgresql,connection-url=jdbc:postgresql://postgres:5432/reliefmatch,user-name=reliefmatch,password=${env.DB_PASSWORD:[REDACTED-LOCAL-DB-PASSWORD]},jta=false,min-pool-size=2,max-pool-size=20,enabled=true,validate-on-match=true,background-validation=true,check-valid-connection-sql="SELECT 1")
++/subsystem=datasources/data-source=ReliefMatchJpaDS:add(jndi-name=java:jboss/datasources/ReliefMatchJpaDS,driver-name=postgresql,connection-url=jdbc:postgresql://postgres:5432/reliefmatch,user-name=reliefmatch,password=${env.DB_PASSWORD:[REDACTED-LOCAL-DB-PASSWORD]},jta=true,min-pool-size=2,max-pool-size=20,enabled=true,validate-on-match=true,background-validation=true,check-valid-connection-sql="SELECT 1")
++/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents:add(entries=[java:/jms/queue/ReliefMatchEvents])
++stop-embedded-server
+diff --git a/reliefmatch/docker/postgresql-module.xml b/reliefmatch/docker/postgresql-module.xml
+new file mode 100644
+index 0000000..8b5d8e8
+--- /dev/null
++++ b/reliefmatch/docker/postgresql-module.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<module xmlns="urn:jboss:module:1.9" name="org.postgresql">
++  <resources><resource-root path="postgresql.jar"/></resources>
++  <dependencies>
++    <module name="java.sql"/>
++    <module name="java.transaction.xa"/>
++    <module name="java.logging"/>
++  </dependencies>
++</module>
+diff --git a/reliefmatch/pom.xml b/reliefmatch/pom.xml
+new file mode 100644
+index 0000000..f18186c
+--- /dev/null
++++ b/reliefmatch/pom.xml
+@@ -0,0 +1,84 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
++         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
++  <modelVersion>4.0.0</modelVersion>
++  <groupId>org.reliefmatch</groupId>
++  <artifactId>reliefmatch</artifactId>
++  <version>1.0.0-SNAPSHOT</version>
++  <packaging>war</packaging>
++  <name>ReliefMatch</name>
++  <properties>
++    <maven.compiler.release>21</maven.compiler.release>
++    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
++    <jakartaee.version>10.0.0</jakartaee.version>
++    <junit.version>5.11.4</junit.version>
++  </properties>
++  <dependencies>
++    <dependency>
++      <groupId>jakarta.platform</groupId><artifactId>jakarta.jakartaee-api</artifactId>
++      <version>${jakartaee.version}</version><scope>provided</scope>
++    </dependency>
++    <dependency>
++      <groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><version>42.7.7</version>
++      <scope>runtime</scope>
++    </dependency>
++    <dependency>
++      <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope>
++    </dependency>
++    <dependency>
++      <groupId>org.testcontainers</groupId><artifactId>junit-jupiter</artifactId><version>1.20.6</version><scope>test</scope>
++    </dependency>
++    <dependency>
++      <groupId>org.testcontainers</groupId><artifactId>postgresql</artifactId><version>1.20.6</version><scope>test</scope>
++    </dependency>
++    <dependency>
++      <groupId>org.apache.activemq</groupId><artifactId>artemis-jakarta-client</artifactId><version>2.39.0</version><scope>test</scope>
++    </dependency>
++  </dependencies>
++  <build>
++    <finalName>reliefmatch</finalName>
++    <plugins>
++      <plugin>
++        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version>
++        <configuration><release>21</release><parameters>true</parameters></configuration>
++      </plugin>
++      <plugin>
++        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version>
++        <configuration><useModulePath>false</useModulePath><excludedGroups>integration</excludedGroups></configuration>
++      </plugin>
++      <plugin>
++        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-failsafe-plugin</artifactId><version>3.5.2</version>
++        <configuration><useModulePath>false</useModulePath><groups>integration</groups><systemPropertyVariables>
++          <reliefmatch.baseUrl>${reliefmatch.baseUrl}</reliefmatch.baseUrl>
++          <reliefmatch.dbUrl>${reliefmatch.dbUrl}</reliefmatch.dbUrl>
++          <reliefmatch.dbUser>${reliefmatch.dbUser}</reliefmatch.dbUser>
++          <reliefmatch.dbPassword>${reliefmatch.dbPassword}</reliefmatch.dbPassword>
++        </systemPropertyVariables></configuration>
++      </plugin>
++      <plugin>
++        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-war-plugin</artifactId><version>3.4.0</version>
++        <configuration><failOnMissingWebXml>false</failOnMissingWebXml></configuration>
++      </plugin>
++      <plugin>
++        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId><version>3.8.1</version>
++        <executions><execution><id>stage-postgresql-driver</id><phase>prepare-package</phase><goals><goal>copy</goal></goals>
++          <configuration><artifactItems><artifactItem><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><version>42.7.7</version><outputDirectory>${project.build.directory}/driver</outputDirectory><destFileName>postgresql.jar</destFileName></artifactItem></artifactItems></configuration>
++        </execution></executions>
++      </plugin>
++    </plugins>
++  </build>
++  <profiles>
++    <profile><id>integration-tests</id>
++      <properties>
++        <reliefmatch.baseUrl>http://localhost:8080</reliefmatch.baseUrl>
++        <reliefmatch.dbUrl>jdbc:postgresql://localhost:5432/reliefmatch</reliefmatch.dbUrl>
++        <reliefmatch.dbUser>reliefmatch</reliefmatch.dbUser>
++        <reliefmatch.dbPassword>[REDACTED-LOCAL-DB-PASSWORD]</reliefmatch.dbPassword>
++      </properties>
++      <build><plugins><plugin>
++        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-failsafe-plugin</artifactId><version>3.5.2</version>
++        <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
++      </plugin></plugins></build>
++    </profile>
++  </profiles>
++</project>
+diff --git a/reliefmatch/scripts/verify.ps1 b/reliefmatch/scripts/verify.ps1
+new file mode 100644
+index 0000000..563d4cf
+--- /dev/null
++++ b/reliefmatch/scripts/verify.ps1
+@@ -0,0 +1,22 @@
++$ErrorActionPreference = 'Stop'
++$projectRoot = Split-Path -Parent $PSScriptRoot
++$mavenCandidates = @(
++    (Get-Command mvn.cmd -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1),
++    (Join-Path $env:USERPROFILE '.m2\wrapper\dists\apache-maven-3.9.9\3477a4f1\bin\mvn.cmd')
++) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
++if (-not $mavenCandidates) { throw 'Maven 3.9.9 or later is required.' }
++$maven = $mavenCandidates[0]
++Push-Location $projectRoot
++try {
++    & $maven -B clean verify
++    if ($LASTEXITCODE -ne 0) { throw 'Maven build or unit tests failed.' }
++    docker compose up -d --build --wait
++    if ($LASTEXITCODE -ne 0) { throw 'Docker Compose could not start PostgreSQL and WildFly.' }
++    & $maven -B -Pintegration-tests verify
++    if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL/JMS/API integration tests failed.' }
++    Write-Host 'Build, unit tests, database/JMS container tests, and API end-to-end tests passed.'
++}
++finally {
++    docker compose down --remove-orphans
++    Pop-Location
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/AllocationResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/AllocationResource.java
+new file mode 100644
+index 0000000..eaa8203
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/AllocationResource.java
+@@ -0,0 +1,34 @@
++package org.reliefmatch.api;
++
++import jakarta.inject.Inject;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.Consumes;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.POST;
++import jakarta.ws.rs.PATCH;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.PathParam;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import org.reliefmatch.service.AllocationService;
++import org.reliefmatch.security.CurrentUser;
++
++@Path("/allocations") @Consumes(MediaType.APPLICATION_JSON) @Produces(MediaType.APPLICATION_JSON)
++@RequestScoped
++public class AllocationResource {
++    @Inject CurrentUser currentUser;
++    @Inject AllocationService service;
++
++    @POST public Response create(AllocationService.CreateRequest request){
++        currentUser.requireCoordinator();
++        AllocationService.Outcome outcome=service.create(request,currentUser.identity());
++        return Response.status(outcome.replayed()?Response.Status.OK:Response.Status.CREATED).entity(outcome.result()).build();
++    }
++    @GET public java.util.List<AllocationService.AllocationView> list(){return service.list(currentUser.identity());}
++    @PATCH @Path("/{id}/status")
++    public AllocationService.AllocationView update(@PathParam("id")String id,AllocationService.StatusRequest request){
++        currentUser.requireCoordinator(); if(request==null||request.status()==null)throw ApiException.badRequest("INVALID_STATUS","status 为必填项");
++        return service.update(id,request.status(),currentUser.identity());
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/ApiError.java b/reliefmatch/src/main/java/org/reliefmatch/api/ApiError.java
+new file mode 100644
+index 0000000..1cd9415
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/ApiError.java
+@@ -0,0 +1,4 @@
++package org.reliefmatch.api;
++
++public record ApiError(String code, String message, String requestId) {
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/ApiException.java b/reliefmatch/src/main/java/org/reliefmatch/api/ApiException.java
+new file mode 100644
+index 0000000..1396631
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/ApiException.java
+@@ -0,0 +1,21 @@
++package org.reliefmatch.api;
++
++public class ApiException extends RuntimeException {
++    private final int status;
++    private final String code;
++
++    public ApiException(int status, String code, String message) {
++        super(message);
++        this.status = status;
++        this.code = code;
++    }
++
++    public int status() { return status; }
++    public String code() { return code; }
++
++    public static ApiException badRequest(String code, String message) { return new ApiException(400, code, message); }
++    public static ApiException unauthorized() { return new ApiException(401, "UNAUTHENTICATED", "登录后才能访问此资源"); }
++    public static ApiException forbidden() { return new ApiException(403, "FORBIDDEN", "当前账号无权执行此操作"); }
++    public static ApiException notFound(String message) { return new ApiException(404, "NOT_FOUND", message); }
++    public static ApiException conflict(String code, String message) { return new ApiException(409, code, message); }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/ApiExceptionMapper.java b/reliefmatch/src/main/java/org/reliefmatch/api/ApiExceptionMapper.java
+new file mode 100644
+index 0000000..279c633
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/ApiExceptionMapper.java
+@@ -0,0 +1,21 @@
++package org.reliefmatch.api;
++
++import jakarta.ws.rs.core.Context;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.core.UriInfo;
++import jakarta.ws.rs.ext.ExceptionMapper;
++import jakarta.ws.rs.ext.Provider;
++
++@Provider
++public class ApiExceptionMapper implements ExceptionMapper<ApiException> {
++    @Context
++    UriInfo uriInfo;
++
++    @Override
++    public Response toResponse(ApiException exception) {
++        String requestId = uriInfo == null ? "unknown" : RequestIds.current(uriInfo);
++        return Response.status(exception.status()).type(MediaType.APPLICATION_JSON_TYPE)
++                .entity(new ApiError(exception.code(), exception.getMessage(), requestId)).build();
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/AuthResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/AuthResource.java
+new file mode 100644
+index 0000000..7c59f1d
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/AuthResource.java
+@@ -0,0 +1,57 @@
++package org.reliefmatch.api;
++
++import jakarta.inject.Inject;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.Consumes;
++import jakarta.ws.rs.POST;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.Context;
++import jakarta.ws.rs.core.HttpHeaders;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import org.reliefmatch.persistence.Database;
++import org.reliefmatch.security.Passwords;
++import org.reliefmatch.security.Tokens;
++import org.reliefmatch.security.CurrentUser;
++import org.reliefmatch.security.UserIdentity;
++import java.time.Instant;
++
++@Path("/auth") @Consumes(MediaType.APPLICATION_JSON) @Produces(MediaType.APPLICATION_JSON)
++@RequestScoped
++public class AuthResource {
++    @Inject Database database;
++    @Inject CurrentUser currentUser;
++    @Context HttpHeaders headers;
++
++    @POST @Path("/login")
++    public LoginResponse login(LoginRequest request) {
++        if(request==null||request.username()==null||request.password()==null) throw ApiException.badRequest("INVALID_CREDENTIALS","用户名和密码为必填项");
++        return database.transaction(connection->{
++            try(var query=connection.prepareStatement("SELECT id,username,password_hash,role,organization_id,enabled FROM app_user WHERE username=?")){
++                query.setString(1,request.username());
++                try(var rows=query.executeQuery()){
++                    if(!rows.next()||!rows.getBoolean("enabled")||!Passwords.verify(request.password(),rows.getString("password_hash"))) throw ApiException.unauthorized();
++                    String token=Tokens.generate(); Instant expires=Instant.now().plusSeconds(8*60*60);
++                    try(var insert=connection.prepareStatement("INSERT INTO auth_session(token_hash,user_id,expires_at) VALUES (?,?,?)")){
++                        insert.setString(1,Tokens.hash(token));insert.setString(2,rows.getString("id"));insert.setTimestamp(3,java.sql.Timestamp.from(expires));insert.executeUpdate();
++                    }
++                    return new LoginResponse(token,expires,new UserView(rows.getString("id"),rows.getString("username"),rows.getString("role"),rows.getString("organization_id")));
++                }
++            }
++        });
++    }
++
++    @POST @Path("/logout")
++    public Response logout(){
++        String auth=headers.getHeaderString("Authorization");
++        if(auth!=null&&auth.startsWith("Bearer ")) database.transaction(connection->{
++            try(var delete=connection.prepareStatement("DELETE FROM auth_session WHERE token_hash=?")){delete.setString(1,Tokens.hash(auth.substring(7).trim()));delete.executeUpdate();}
++            return null;
++        });
++        return Response.noContent().build();
++    }
++    @jakarta.ws.rs.GET @Path("/me")
++    public UserView me(){UserIdentity user=currentUser.identity();return new UserView(user.id(),user.username(),user.role().name(),user.organizationId());}
++    public record LoginResponse(String accessToken,Instant expiresAt,UserView user){}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/DemandResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/DemandResource.java
+new file mode 100644
+index 0000000..6de5d4e
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/DemandResource.java
+@@ -0,0 +1,70 @@
++package org.reliefmatch.api;
++
++import jakarta.inject.Inject;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.*;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import org.reliefmatch.domain.Role;
++import org.reliefmatch.persistence.Database;
++import org.reliefmatch.persistence.OrganizationEntity;
++import org.reliefmatch.persistence.OrganizationRepository;
++import org.reliefmatch.security.CurrentUser;
++import org.reliefmatch.security.UserIdentity;
++
++import java.sql.Connection;
++import java.sql.ResultSet;
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++
++@Path("/demands") @Consumes(MediaType.APPLICATION_JSON) @Produces(MediaType.APPLICATION_JSON)
++@RequestScoped
++public class DemandResource {
++    @Inject Database database;
++    @Inject OrganizationRepository organizations;
++    @Inject CurrentUser currentUser;
++
++    @GET public List<DemandView> list() {
++        UserIdentity user=currentUser.identity();
++        String sql=switch(user.role()){
++            case COORDINATOR -> "SELECT d.* FROM demand d ORDER BY d.created_at,d.id";
++            case SHELTER -> "SELECT d.* FROM demand d WHERE d.organization_id=? ORDER BY d.created_at,d.id";
++            case SUPPLIER -> "SELECT DISTINCT d.* FROM demand d JOIN allocation a ON a.demand_id=d.id JOIN supply_batch b ON b.id=a.supply_batch_id WHERE b.organization_id=? ORDER BY d.created_at,d.id";
++        };
++        return database.transaction(c->{try(var q=c.prepareStatement(sql)){if(user.role()!=Role.COORDINATOR)q.setString(1,user.organizationId());try(var rs=q.executeQuery()){return collect(rs);}}});
++    }
++
++    @GET @Path("/{id}") public DemandView get(@PathParam("id") String id){
++        for(DemandView d:list())if(d.id().equals(id))return d;
++        throw ApiException.notFound("需求不存在或不可访问");
++    }
++
++    @POST public Response create(DemandInput input){
++        if(input==null||blank(input.category())||blank(input.unit())||blank(input.region())||input.quantity()<=0||input.urgency()<1||input.urgency()>3)
++            throw ApiException.badRequest("INVALID_DEMAND","类别、单位、区域、正整数数量和 1 至 3 紧急等级均为必填项");
++        UserIdentity actor=currentUser.identity();
++        String org;
++        if(actor.role()==Role.SHELTER){
++            org=actor.organizationId();
++            if(input.organizationId()!=null&&!input.organizationId().equals(org))throw ApiException.forbidden();
++        }else if(actor.role()==Role.COORDINATOR){org=input.organizationId();if(blank(org))throw ApiException.badRequest("ORGANIZATION_REQUIRED","协调者代建需求必须指定受助组织");}
++        else throw ApiException.forbidden();
++        OrganizationEntity target=organizations.find(org);
++        if(target==null||!target.type().equals("SHELTER"))throw ApiException.badRequest("INVALID_ORGANIZATION","目标组织不是受助组织");
++        String id=UUID.randomUUID().toString(); Instant now=Instant.now(); String targetOrg=org;
++        DemandView result=database.transaction(c->{
++            try(var insert=c.prepareStatement("INSERT INTO demand(id,organization_id,category,unit,total_quantity,allocated_quantity,urgency,region,created_at) VALUES(?,?,?,?,?,0,?,?,?)")){
++                insert.setString(1,id);insert.setString(2,targetOrg);insert.setString(3,input.category());insert.setString(4,input.unit());insert.setInt(5,input.quantity());insert.setInt(6,input.urgency());insert.setString(7,input.region());insert.setTimestamp(8,java.sql.Timestamp.from(now));insert.executeUpdate();
++            }
++            return new DemandView(id,targetOrg,input.category(),input.unit(),input.quantity(),0,input.urgency(),input.region(),now);
++        });
++        return Response.status(Response.Status.CREATED).entity(result).build();
++    }
++
++    static List<DemandView> collect(ResultSet rs)throws Exception{List<DemandView> out=new ArrayList<>();while(rs.next())out.add(new DemandView(rs.getString("id"),rs.getString("organization_id"),rs.getString("category"),rs.getString("unit"),rs.getInt("total_quantity"),rs.getInt("allocated_quantity"),rs.getInt("urgency"),rs.getString("region"),rs.getTimestamp("created_at").toInstant()));return List.copyOf(out);}
++    private static boolean blank(String x){return x==null||x.isBlank();}
++    public record DemandInput(String organizationId,String category,String unit,int quantity,int urgency,String region){}
++    public record DemandView(String id,String organizationId,String category,String unit,int quantity,int allocated,int urgency,String region,Instant createdAt){public int gap(){return quantity-allocated;}}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
+new file mode 100644
+index 0000000..93b9127
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
+@@ -0,0 +1,23 @@
++package org.reliefmatch.api;
++
++import jakarta.inject.Inject;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.MediaType;
++import org.reliefmatch.persistence.Database;
++
++@Path("/health") @Produces(MediaType.APPLICATION_JSON)
++@RequestScoped
++public class HealthResource {
++    @Inject Database database;
++    @GET @Path("/live") public Health live(){return new Health("UP","live",null);}
++    @GET @Path("/ready") public Health ready(){
++        try(var c=database.connection();var q=c.createStatement();var rs=q.executeQuery("SELECT 1")){
++            if(rs.next())return new Health("UP","ready","PostgreSQL connected");
++            throw new IllegalStateException("Health probe returned no result");
++        }catch(Exception e){throw new jakarta.ws.rs.WebApplicationException("Database unavailable",503);}
++    }
++    public record Health(String status,String check,String database){}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/JaxRsApplication.java b/reliefmatch/src/main/java/org/reliefmatch/api/JaxRsApplication.java
+new file mode 100644
+index 0000000..6998423
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/JaxRsApplication.java
+@@ -0,0 +1,8 @@
++package org.reliefmatch.api;
++
++import jakarta.ws.rs.ApplicationPath;
++import jakarta.ws.rs.core.Application;
++
++@ApplicationPath("/api")
++public class JaxRsApplication extends Application {
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/LoginRequest.java b/reliefmatch/src/main/java/org/reliefmatch/api/LoginRequest.java
+new file mode 100644
+index 0000000..1bb51af
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/LoginRequest.java
+@@ -0,0 +1,3 @@
++package org.reliefmatch.api;
++
++public record LoginRequest(String username, String password) { }
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/NotificationResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/NotificationResource.java
+new file mode 100644
+index 0000000..c900b07
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/NotificationResource.java
+@@ -0,0 +1,36 @@
++package org.reliefmatch.api;
++
++import jakarta.inject.Inject;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.PATCH;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.PathParam;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.MediaType;
++import org.reliefmatch.persistence.Database;
++import org.reliefmatch.security.CurrentUser;
++import java.sql.Timestamp;
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.List;
++
++@Path("/notifications") @Produces(MediaType.APPLICATION_JSON)
++@RequestScoped
++public class NotificationResource {
++    @Inject Database database;
++    @Inject CurrentUser currentUser;
++    @GET public List<NotificationView> list(){
++        String user=currentUser.identity().id();
++        return database.transaction(c->{try(var q=c.prepareStatement("SELECT id,event_id,category,quantity,status,occurred_at,read_at FROM notification WHERE recipient_id=? ORDER BY occurred_at DESC,id DESC LIMIT 200")){
++            q.setString(1,user);try(var rs=q.executeQuery()){List<NotificationView> out=new ArrayList<>();while(rs.next()){Timestamp read=rs.getTimestamp("read_at");out.add(new NotificationView(rs.getLong("id"),rs.getString("event_id"),rs.getString("category"),rs.getInt("quantity"),rs.getString("status"),rs.getTimestamp("occurred_at").toInstant(),read==null?null:read.toInstant()));}return List.copyOf(out);}
++        }});
++    }
++    @PATCH @Path("/{id}/read") public NotificationView read(@PathParam("id")long id){
++        String user=currentUser.identity().id();
++        return database.transaction(c->{try(var q=c.prepareStatement("UPDATE notification SET read_at=COALESCE(read_at,now()) WHERE id=? AND recipient_id=? RETURNING id,event_id,category,quantity,status,occurred_at,read_at")){
++            q.setLong(1,id);q.setString(2,user);try(var rs=q.executeQuery()){if(!rs.next())throw ApiException.notFound("通知不存在");return new NotificationView(rs.getLong("id"),rs.getString("event_id"),rs.getString("category"),rs.getInt("quantity"),rs.getString("status"),rs.getTimestamp("occurred_at").toInstant(),rs.getTimestamp("read_at").toInstant());}
++        }});
++    }
++    public record NotificationView(long id,String eventId,String category,int quantity,String status,Instant occurredAt,Instant readAt){}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/RecommendationResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/RecommendationResource.java
+new file mode 100644
+index 0000000..77ecbd5
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/RecommendationResource.java
+@@ -0,0 +1,30 @@
++package org.reliefmatch.api;
++
++import jakarta.inject.Inject;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.Consumes;
++import jakarta.ws.rs.POST;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.MediaType;
++import org.reliefmatch.recommendation.ComparisonResult;
++import org.reliefmatch.recommendation.RecommendationResult;
++import org.reliefmatch.recommendation.RecommendationService;
++import org.reliefmatch.security.CurrentUser;
++
++@Path("/recommendations") @Consumes(MediaType.APPLICATION_JSON) @Produces(MediaType.APPLICATION_JSON)
++@RequestScoped
++public class RecommendationResource {
++    @Inject CurrentUser currentUser;
++    @Inject RecommendationService service;
++
++    @POST @Path("/preview")
++    public RecommendationResult preview(PreviewInput input){
++        currentUser.requireCoordinator();
++        try{return service.preview(input==null?null:input.weightProfile());}
++        catch(IllegalArgumentException e){throw ApiException.badRequest("INVALID_WEIGHT_PROFILE",e.getMessage());}
++    }
++    @POST @Path("/compare")
++    public ComparisonResult compare(){currentUser.requireCoordinator();return service.compare();}
++    public record PreviewInput(String weightProfile){}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/RequestContext.java b/reliefmatch/src/main/java/org/reliefmatch/api/RequestContext.java
+new file mode 100644
+index 0000000..91b756c
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/RequestContext.java
+@@ -0,0 +1,15 @@
++package org.reliefmatch.api;
++
++import jakarta.enterprise.context.RequestScoped;
++import java.util.UUID;
++
++@RequestScoped
++public class RequestContext {
++    private String requestId = UUID.randomUUID().toString();
++    public String getRequestId() { return requestId; }
++    public void setRequestId(String requestId) { this.requestId = requestId; }
++
++    private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
++    public static String get() { return CURRENT.get() == null ? "unknown" : CURRENT.get(); }
++    public static void set(String value) { CURRENT.set(value); }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/RequestIdFilter.java b/reliefmatch/src/main/java/org/reliefmatch/api/RequestIdFilter.java
+new file mode 100644
+index 0000000..65a472d
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/RequestIdFilter.java
+@@ -0,0 +1,33 @@
++package org.reliefmatch.api;
++
++import jakarta.annotation.Priority;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.Priorities;
++import jakarta.ws.rs.container.ContainerRequestContext;
++import jakarta.ws.rs.container.ContainerRequestFilter;
++import jakarta.ws.rs.container.ContainerResponseContext;
++import jakarta.ws.rs.container.ContainerResponseFilter;
++import jakarta.ws.rs.ext.Provider;
++import java.io.IOException;
++import java.util.UUID;
++
++@Provider
++@Priority(Priorities.AUTHENTICATION - 100)
++@RequestScoped
++public class RequestIdFilter implements ContainerRequestFilter, ContainerResponseFilter {
++    @Override
++    public void filter(ContainerRequestContext request) throws IOException {
++        String incoming = request.getHeaderString("X-Request-Id");
++        String requestId = incoming == null || incoming.isBlank() || incoming.length() > 100
++                ? UUID.randomUUID().toString() : incoming.trim();
++        RequestContext.set(requestId);
++        request.setProperty(RequestIds.PROPERTY, requestId);
++    }
++
++    @Override
++    public void filter(ContainerRequestContext request, ContainerResponseContext response) throws IOException {
++        Object requestId = request.getProperty(RequestIds.PROPERTY);
++        if (requestId != null) response.getHeaders().putSingle("X-Request-Id", requestId.toString());
++        RequestContext.set(null);
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/RequestIds.java b/reliefmatch/src/main/java/org/reliefmatch/api/RequestIds.java
+new file mode 100644
+index 0000000..d218e80
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/RequestIds.java
+@@ -0,0 +1,12 @@
++package org.reliefmatch.api;
++
++import jakarta.ws.rs.core.UriInfo;
++
++public final class RequestIds {
++    public static final String PROPERTY = RequestIds.class.getName() + ".id";
++    private RequestIds() { }
++
++    public static String current(UriInfo ignored) {
++        return RequestContext.get();
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/SupplyResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/SupplyResource.java
+new file mode 100644
+index 0000000..85a9375
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/SupplyResource.java
+@@ -0,0 +1,49 @@
++package org.reliefmatch.api;
++
++import jakarta.inject.Inject;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.*;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import org.reliefmatch.domain.Role;
++import org.reliefmatch.persistence.Database;
++import org.reliefmatch.security.CurrentUser;
++import org.reliefmatch.security.UserIdentity;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++
++@Path("/supplies") @Consumes(MediaType.APPLICATION_JSON) @Produces(MediaType.APPLICATION_JSON)
++@RequestScoped
++public class SupplyResource {
++    @Inject Database database;
++    @Inject CurrentUser currentUser;
++
++    @GET public List<SupplyView> list(){
++        UserIdentity user=currentUser.identity();
++        String sql=switch(user.role()){
++            case COORDINATOR -> "SELECT b.* FROM supply_batch b ORDER BY b.expiry_date,b.id";
++            case SUPPLIER -> "SELECT b.* FROM supply_batch b WHERE b.organization_id=? ORDER BY b.expiry_date,b.id";
++            case SHELTER -> "SELECT DISTINCT b.* FROM supply_batch b JOIN allocation a ON a.supply_batch_id=b.id JOIN demand d ON d.id=a.demand_id WHERE d.organization_id=? ORDER BY b.expiry_date,b.id";
++        };
++        return database.transaction(c->{try(var q=c.prepareStatement(sql)){if(user.role()!=Role.COORDINATOR)q.setString(1,user.organizationId());try(var rs=q.executeQuery()){List<SupplyView> out=new ArrayList<>();while(rs.next())out.add(view(rs));return List.copyOf(out);}}});
++    }
++
++    @GET @Path("/{id}") public SupplyView get(@PathParam("id")String id){for(SupplyView batch:list())if(batch.id().equals(id))return batch;throw ApiException.notFound("物资批次不存在或不可访问");}
++
++    @POST public Response create(SupplyInput input){
++        UserIdentity user=currentUser.require(Role.SUPPLIER);
++        if(input==null||blank(input.category())||blank(input.unit())||blank(input.region())||input.quantity()<=0||input.expiryDate()==null)throw ApiException.badRequest("INVALID_SUPPLY","类别、单位、区域、到期日和正整数数量均为必填项");
++        String id=UUID.randomUUID().toString();
++        SupplyView created=database.transaction(c->{try(var q=c.prepareStatement("SELECT type FROM organization WHERE id=?")){q.setString(1,user.organizationId());try(var rs=q.executeQuery()){if(!rs.next()||!rs.getString(1).equals("SUPPLIER"))throw ApiException.forbidden();}}
++            try(var q=c.prepareStatement("INSERT INTO supply_batch(id,organization_id,category,unit,initial_quantity,remaining_quantity,expiry_date,region) VALUES(?,?,?,?,?,?,?,?)")){q.setString(1,id);q.setString(2,user.organizationId());q.setString(3,input.category());q.setString(4,input.unit());q.setInt(5,input.quantity());q.setInt(6,input.quantity());q.setObject(7,input.expiryDate());q.setString(8,input.region());q.executeUpdate();}
++            return new SupplyView(id,user.organizationId(),input.category(),input.unit(),input.quantity(),input.quantity(),input.expiryDate(),input.region());});
++        return Response.status(Response.Status.CREATED).entity(created).build();
++    }
++    private static SupplyView view(java.sql.ResultSet rs)throws Exception{return new SupplyView(rs.getString("id"),rs.getString("organization_id"),rs.getString("category"),rs.getString("unit"),rs.getInt("initial_quantity"),rs.getInt("remaining_quantity"),rs.getObject("expiry_date",LocalDate.class),rs.getString("region"));}
++    private static boolean blank(String x){return x==null||x.isBlank();}
++    public record SupplyInput(String category,String unit,int quantity,LocalDate expiryDate,String region){}
++    public record SupplyView(String id,String organizationId,String category,String unit,int initialQuantity,int remainingQuantity,LocalDate expiryDate,String region){}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/UserView.java b/reliefmatch/src/main/java/org/reliefmatch/api/UserView.java
+new file mode 100644
+index 0000000..936f820
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/UserView.java
+@@ -0,0 +1,3 @@
++package org.reliefmatch.api;
++
++public record UserView(String id, String username, String role, String organizationId) { }
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/domain/AllocationStatus.java b/reliefmatch/src/main/java/org/reliefmatch/domain/AllocationStatus.java
+new file mode 100644
+index 0000000..7cce1a9
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/domain/AllocationStatus.java
+@@ -0,0 +1,8 @@
++package org.reliefmatch.domain;
++
++public enum AllocationStatus {
++    PENDING_DELIVERY,
++    IN_TRANSIT,
++    DELIVERED,
++    CANCELLED
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/domain/OrganizationType.java b/reliefmatch/src/main/java/org/reliefmatch/domain/OrganizationType.java
+new file mode 100644
+index 0000000..4391807
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/domain/OrganizationType.java
+@@ -0,0 +1,6 @@
++package org.reliefmatch.domain;
++
++public enum OrganizationType {
++    SHELTER,
++    SUPPLIER
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/domain/Role.java b/reliefmatch/src/main/java/org/reliefmatch/domain/Role.java
+new file mode 100644
+index 0000000..bd6f03e
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/domain/Role.java
+@@ -0,0 +1,7 @@
++package org.reliefmatch.domain;
++
++public enum Role {
++    SHELTER,
++    SUPPLIER,
++    COORDINATOR
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/messaging/JmsNotificationPoller.java b/reliefmatch/src/main/java/org/reliefmatch/messaging/JmsNotificationPoller.java
+new file mode 100644
+index 0000000..1089772
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/messaging/JmsNotificationPoller.java
+@@ -0,0 +1,55 @@
++package org.reliefmatch.messaging;
++
++import jakarta.ejb.Schedule;
++import jakarta.ejb.Singleton;
++import jakarta.ejb.Startup;
++import jakarta.ejb.DependsOn;
++import jakarta.ejb.TransactionAttribute;
++import jakarta.ejb.TransactionAttributeType;
++import jakarta.annotation.Resource;
++import jakarta.jms.ConnectionFactory;
++import jakarta.json.bind.Jsonb;
++import jakarta.json.bind.JsonbBuilder;
++import jakarta.jms.JMSContext;
++import jakarta.jms.JMSConsumer;
++import jakarta.jms.Queue;
++import jakarta.jms.TextMessage;
++import jakarta.inject.Inject;
++import org.reliefmatch.persistence.Database;
++import org.reliefmatch.service.AllocationService;
++
++import java.sql.Connection;
++import java.sql.Timestamp;
++import java.util.logging.Level;
++import java.util.logging.Logger;
++
++@Singleton @Startup @DependsOn("SchemaInitializer")
++public class JmsNotificationPoller {
++    private static final Logger LOG=Logger.getLogger(JmsNotificationPoller.class.getName());
++    @Inject Database database;
++    @Resource(lookup="java:/jms/queue/ReliefMatchEvents") Queue queue;
++    @Resource(lookup="java:jboss/DefaultJMSConnectionFactory") ConnectionFactory factory;
++
++    @Schedule(hour="*",minute="*",second="*/2",persistent=false)
++    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
++    public void poll(){
++        try(JMSContext context=factory.createContext(JMSContext.CLIENT_ACKNOWLEDGE)){
++            try(JMSConsumer consumer=context.createConsumer(queue)){
++                context.start();
++                var message=consumer.receiveNoWait(); if(message==null)return;
++                if(!(message instanceof TextMessage text))throw new IllegalArgumentException("Unsupported JMS event message type");
++                AllocationService.EventPayload event;
++                try(Jsonb jsonb=JsonbBuilder.create()){event=jsonb.fromJson(text.getText(),AllocationService.EventPayload.class);}
++                save(event);
++                message.acknowledge();
++            }
++        }catch(Exception e){LOG.log(Level.WARNING,"Notification consumer failed; broker may redeliver",e);}
++    }
++
++    private void save(AllocationService.EventPayload event){database.transaction(c->{
++        try(var q=c.prepareStatement("INSERT INTO notification(event_id,recipient_id,category,quantity,status,occurred_at) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id,recipient_id) DO NOTHING")){
++            for(String recipient:event.recipientIds()){q.setString(1,event.eventId());q.setString(2,recipient);q.setString(3,event.category());q.setInt(4,event.quantity());q.setString(5,event.status());q.setTimestamp(6,Timestamp.from(event.occurredAt()));q.addBatch();}q.executeBatch();
++        }
++        return null;
++    });}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java b/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java
+new file mode 100644
+index 0000000..ea651d0
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/messaging/OutboxDispatcher.java
+@@ -0,0 +1,61 @@
++package org.reliefmatch.messaging;
++
++import jakarta.ejb.Schedule;
++import jakarta.ejb.Singleton;
++import jakarta.ejb.Startup;
++import jakarta.ejb.DependsOn;
++import jakarta.ejb.TransactionAttribute;
++import jakarta.ejb.TransactionAttributeType;
++import jakarta.annotation.Resource;
++import jakarta.jms.JMSContext;
++import jakarta.jms.ConnectionFactory;
++import jakarta.jms.Queue;
++import jakarta.inject.Inject;
++import org.reliefmatch.persistence.Database;
++import java.sql.Connection;
++import java.sql.Timestamp;
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++import java.util.logging.Level;
++import java.util.logging.Logger;
++
++@Singleton @Startup @DependsOn("SchemaInitializer")
++public class OutboxDispatcher {
++    private static final Logger LOG=Logger.getLogger(OutboxDispatcher.class.getName());
++    @Inject Database database;
++    @Resource(lookup="java:/jms/queue/ReliefMatchEvents") Queue queue;
++    @Resource(lookup="java:jboss/DefaultJMSConnectionFactory") ConnectionFactory factory;
++
++    @Schedule(hour="*",minute="*",second="*/3",persistent=false)
++    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
++    public void dispatch(){
++        String owner=UUID.randomUUID().toString(); List<Event> events;
++        try{events=claim(owner);}catch(Exception e){LOG.log(Level.WARNING,"Outbox claim failed",e);return;}
++        if(events.isEmpty())return;
++        for(Event event:events){
++            try(JMSContext context=factory.createContext(JMSContext.SESSION_TRANSACTED)){
++                context.createProducer().setDeliveryMode(jakarta.jms.DeliveryMode.PERSISTENT).send(queue,event.payload());context.commit();markSent(event.id(),owner);
++            }catch(Exception e){markFailure(event,owner,e);LOG.log(Level.WARNING,"JMS send failed",e);}
++        }
++    }
++
++    private List<Event> claim(String owner)throws Exception{return database.transaction(c->{
++        List<Event> claimed=new ArrayList<>();
++        try(var q=c.prepareStatement("SELECT event_id,payload,attempt_count FROM outbox_event WHERE ((status='PENDING' AND next_attempt_at<=now()) OR (status='SENDING' AND lease_until<now())) AND attempt_count<8 ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED");var rs=q.executeQuery()){
++            while(rs.next())claimed.add(new Event(rs.getString(1),rs.getString(2),rs.getInt(3)+1));
++        }
++        try(var q=c.prepareStatement("UPDATE outbox_event SET status='SENDING',lease_owner=?,lease_until=now()+interval '30 seconds',attempt_count=attempt_count+1 WHERE event_id=?")){
++            for(Event event:claimed){q.setString(1,owner);q.setString(2,event.id());q.addBatch();}q.executeBatch();
++        }
++        return claimed;
++    });}
++    private void markSent(String id,String owner){database.transaction(c->{try(var q=c.prepareStatement("UPDATE outbox_event SET status='SENT',lease_owner=NULL,lease_until=NULL WHERE event_id=? AND lease_owner=?")){q.setString(1,id);q.setString(2,owner);q.executeUpdate();}return null;});}
++    private void markFailure(Event event,String owner,Exception failure){
++        try{database.transaction(c->{int attempt=event.attempt();String status=attempt>=8?"FAILED":"PENDING";long delay=Math.min(300,1L<<Math.min(attempt,8));
++            try(var q=c.prepareStatement("UPDATE outbox_event SET status=?,next_attempt_at=now()+(? * interval '1 second'),lease_owner=NULL,lease_until=NULL WHERE event_id=? AND lease_owner=?")){q.setString(1,status);q.setLong(2,delay);q.setString(3,event.id());q.setString(4,owner);q.executeUpdate();}return null;});
++        }catch(Exception updateFailure){failure.addSuppressed(updateFailure);}LOG.log(Level.WARNING,"Outbox event send failed id="+event.id(),failure);
++    }
++    private record Event(String id,String payload,int attempt){}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/persistence/Database.java b/reliefmatch/src/main/java/org/reliefmatch/persistence/Database.java
+new file mode 100644
+index 0000000..c2efbf3
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/persistence/Database.java
+@@ -0,0 +1,38 @@
++package org.reliefmatch.persistence;
++
++import jakarta.annotation.Resource;
++import jakarta.enterprise.context.ApplicationScoped;
++import javax.sql.DataSource;
++import java.sql.Connection;
++import java.sql.SQLException;
++
++@ApplicationScoped
++public class Database {
++    @Resource(lookup = "java:jboss/datasources/ReliefMatchDS")
++    private DataSource dataSource;
++
++    public Connection connection() throws SQLException {
++        if (dataSource == null) throw new SQLException("ReliefMatchDS is not configured");
++        return dataSource.getConnection();
++    }
++
++    @FunctionalInterface
++    public interface SqlWork<T> { T apply(Connection connection) throws Exception; }
++
++    public <T> T transaction(SqlWork<T> work) {
++        try (Connection connection = connection()) {
++            connection.setAutoCommit(false);
++            try {
++                T value = work.apply(connection);
++                connection.commit();
++                return value;
++            } catch (Exception exception) {
++                try { connection.rollback(); } catch (SQLException rollbackFailure) { exception.addSuppressed(rollbackFailure); }
++                if (exception instanceof RuntimeException runtimeException) throw runtimeException;
++                throw new IllegalStateException("Database transaction failed", exception);
++            }
++        } catch (SQLException exception) {
++            throw new IllegalStateException("Database connection failed", exception);
++        }
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationEntity.java b/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationEntity.java
+new file mode 100644
+index 0000000..5a188d4
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationEntity.java
+@@ -0,0 +1,21 @@
++package org.reliefmatch.persistence;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.Id;
++import jakarta.persistence.Table;
++
++@Entity
++@Table(name="organization")
++public class OrganizationEntity {
++    @Id private String id;
++    @Column(nullable=false) private String name;
++    @Column(nullable=false) private String type;
++    @Column(nullable=false) private String region;
++
++    protected OrganizationEntity() { }
++    public String id(){return id;}
++    public String name(){return name;}
++    public String type(){return type;}
++    public String region(){return region;}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationRepository.java b/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationRepository.java
+new file mode 100644
+index 0000000..57e610c
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationRepository.java
+@@ -0,0 +1,15 @@
++package org.reliefmatch.persistence;
++
++import jakarta.ejb.Stateless;
++import jakarta.ejb.TransactionAttribute;
++import jakarta.ejb.TransactionAttributeType;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.PersistenceContext;
++
++@Stateless
++public class OrganizationRepository {
++    @PersistenceContext(unitName="reliefmatch") EntityManager entityManager;
++
++    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
++    public OrganizationEntity find(String id){return entityManager.find(OrganizationEntity.class,id);}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java b/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
+new file mode 100644
+index 0000000..60a7acf
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
+@@ -0,0 +1,62 @@
++package org.reliefmatch.persistence;
++
++import jakarta.annotation.PostConstruct;
++import jakarta.ejb.Singleton;
++import jakarta.ejb.Startup;
++import jakarta.inject.Inject;
++import org.reliefmatch.security.Passwords;
++
++import java.io.InputStream;
++import java.nio.charset.StandardCharsets;
++import java.sql.Connection;
++import java.sql.Statement;
++import java.util.List;
++
++@Singleton(name="SchemaInitializer") @Startup
++public class SchemaInitializer {
++    @Inject Database database;
++
++    @PostConstruct
++    void initialize() {
++        try (Connection connection = database.connection(); Statement statement = connection.createStatement()) {
++            statement.execute("CREATE TABLE IF NOT EXISTS schema_migration (version INTEGER PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
++            for (Migration migration : List.of(new Migration(1, "/db/migration/V1__schema.sql"), new Migration(2, "/db/migration/V2__seed_demo_data.sql"))) {
++                if (applied(connection, migration.version())) continue;
++                connection.setAutoCommit(false);
++                try (InputStream stream = getClass().getResourceAsStream(migration.resource())) {
++                    if (stream == null) throw new IllegalStateException("Missing migration " + migration.resource());
++                    String sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
++                    for (String command : sql.split(";")) if (!command.isBlank()) statement.execute(command);
++                    try (var record = connection.prepareStatement("INSERT INTO schema_migration(version) VALUES (?)")) {
++                        record.setInt(1, migration.version()); record.executeUpdate();
++                    }
++                    connection.commit();
++                } catch (Exception exception) { connection.rollback(); throw exception; }
++                finally { connection.setAutoCommit(true); }
++            }
++            seedDemoAccounts(connection);
++        } catch (Exception exception) {
++            throw new IllegalStateException("ReliefMatch database initialization failed", exception);
++        }
++    }
++
++    private boolean applied(Connection connection, int version) throws Exception {
++        try (var query = connection.prepareStatement("SELECT 1 FROM schema_migration WHERE version=?")) {
++            query.setInt(1, version); try (var result = query.executeQuery()) { return result.next(); }
++        }
++    }
++
++    private void seedDemoAccounts(Connection connection) throws Exception {
++        String password = System.getenv().getOrDefault("DEMO_PASSWORD", "[REDACTED-DEMO-PASSWORD]");
++        String[] users = {"shelter-demo", "supplier-demo", "coord-demo"};
++        String[] roles = {"SHELTER", "SUPPLIER", "COORDINATOR"};
++        String[] organizations = {"shelter-01", "supplier-01", null};
++        try (var insert = connection.prepareStatement("INSERT INTO app_user(id,username,password_hash,role,organization_id,enabled) VALUES (?,?,?,?,?,TRUE) ON CONFLICT(username) DO NOTHING")) {
++            for (int i=0;i<users.length;i++) {
++                insert.setString(1,users[i]); insert.setString(2,users[i]); insert.setString(3,Passwords.hash(password)); insert.setString(4,roles[i]); insert.setString(5,organizations[i]); insert.addBatch();
++            }
++            insert.executeBatch();
++        }
++    }
++    private record Migration(int version, String resource) { }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/CategoryStats.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/CategoryStats.java
+new file mode 100644
+index 0000000..1bfa323
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/CategoryStats.java
+@@ -0,0 +1,18 @@
++package org.reliefmatch.recommendation;
++
++/** Coverage metrics grouped by category and unit. */
++public record CategoryStats(
++        String category,
++        String unit,
++        int suggestedQuantity,
++        int unmetQuantity,
++        int weightedCoverageScore) {
++    public CategoryStats {
++        if (category == null || category.isBlank() || unit == null || unit.isBlank()) {
++            throw new IllegalArgumentException("category and unit must not be blank");
++        }
++        if (suggestedQuantity < 0 || unmetQuantity < 0 || weightedCoverageScore < 0) {
++            throw new IllegalArgumentException("statistics must not be negative");
++        }
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/ComparisonResult.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/ComparisonResult.java
+new file mode 100644
+index 0000000..5a46fb6
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/ComparisonResult.java
+@@ -0,0 +1,14 @@
++package org.reliefmatch.recommendation;
++
++import java.util.Objects;
++
++/** Results from independent simulations over the same immutable snapshot. */
++public record ComparisonResult(RecommendationResult balanced, RecommendationResult urgencyFirst) {
++    public ComparisonResult {
++        Objects.requireNonNull(balanced, "balanced");
++        Objects.requireNonNull(urgencyFirst, "urgencyFirst");
++        if (balanced.profile() != WeightProfile.BALANCED || urgencyFirst.profile() != WeightProfile.URGENCY_FIRST) {
++            throw new IllegalArgumentException("comparison must contain the two approved profiles");
++        }
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/Demand.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/Demand.java
+new file mode 100644
+index 0000000..79dd28e
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/Demand.java
+@@ -0,0 +1,44 @@
++package org.reliefmatch.recommendation;
++
++import java.time.LocalDateTime;
++import java.util.Objects;
++
++/** Immutable demand input used by the recommendation domain service. */
++public record Demand(
++        String id,
++        String category,
++        String unit,
++        int totalQuantity,
++        int allocatedQuantity,
++        int urgency,
++        String region,
++        LocalDateTime createdAt) {
++
++    public Demand {
++        id = requireText(id, "id");
++        category = requireText(category, "category");
++        unit = requireText(unit, "unit");
++        region = requireText(region, "region");
++        Objects.requireNonNull(createdAt, "createdAt");
++        if (totalQuantity <= 0) {
++            throw new IllegalArgumentException("totalQuantity must be positive");
++        }
++        if (allocatedQuantity < 0 || allocatedQuantity > totalQuantity) {
++            throw new IllegalArgumentException("allocatedQuantity must be between zero and totalQuantity");
++        }
++        if (urgency < 1 || urgency > 3) {
++            throw new IllegalArgumentException("urgency must be between 1 and 3");
++        }
++    }
++
++    public int gap() {
++        return totalQuantity - allocatedQuantity;
++    }
++
++    private static String requireText(String value, String field) {
++        if (value == null || value.isBlank()) {
++            throw new IllegalArgumentException(field + " must not be blank");
++        }
++        return value;
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/DemandSummary.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/DemandSummary.java
+new file mode 100644
+index 0000000..615bedc
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/DemandSummary.java
+@@ -0,0 +1,25 @@
++package org.reliefmatch.recommendation;
++
++/** Per-demand simulated coverage summary, including demands receiving no suggestion. */
++public record DemandSummary(
++        String demandId,
++        String category,
++        String unit,
++        int urgency,
++        int initialGap,
++        int suggestedQuantity,
++        int unmetQuantity) {
++    public DemandSummary {
++        if (demandId == null || demandId.isBlank() || category == null || category.isBlank()
++                || unit == null || unit.isBlank()) {
++            throw new IllegalArgumentException("demand summary text fields must not be blank");
++        }
++        if (initialGap <= 0 || suggestedQuantity < 0 || unmetQuantity < 0
++                || (long) suggestedQuantity + unmetQuantity != initialGap) {
++            throw new IllegalArgumentException("invalid demand summary quantities");
++        }
++        if (urgency < 1 || urgency > 3) {
++            throw new IllegalArgumentException("urgency must be between 1 and 3");
++        }
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/DistanceTable.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/DistanceTable.java
+new file mode 100644
+index 0000000..c6bbf8a
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/DistanceTable.java
+@@ -0,0 +1,43 @@
++package org.reliefmatch.recommendation;
++
++import java.math.BigDecimal;
++import java.util.HashMap;
++import java.util.Map;
++import java.util.Objects;
++import java.util.Optional;
++
++/** Immutable symmetric distance table. Missing pairs intentionally remain missing. */
++public final class DistanceTable {
++    private final Map<RegionPair, BigDecimal> distances;
++
++    public DistanceTable(Map<RegionPair, BigDecimal> distances) {
++        Objects.requireNonNull(distances, "distances");
++        Map<RegionPair, BigDecimal> copy = new HashMap<>();
++        distances.forEach((pair, distance) -> {
++            Objects.requireNonNull(pair, "distance pair");
++            Objects.requireNonNull(distance, "distance");
++            if (distance.signum() < 0) {
++                throw new IllegalArgumentException("distance must not be negative");
++            }
++            RegionPair canonicalPair = RegionPair.of(pair.first(), pair.second());
++            BigDecimal canonicalDistance = distance.stripTrailingZeros();
++            BigDecimal existing = copy.putIfAbsent(canonicalPair, canonicalDistance);
++            if (existing != null && existing.compareTo(canonicalDistance) != 0) {
++                throw new IllegalArgumentException("symmetric distance entries disagree for " + canonicalPair);
++            }
++        });
++        this.distances = Map.copyOf(copy);
++    }
++
++    public static DistanceTable of(Map<RegionPair, BigDecimal> distances) {
++        return new DistanceTable(distances);
++    }
++
++    public Optional<BigDecimal> distanceBetween(String first, String second) {
++        return Optional.ofNullable(distances.get(RegionPair.of(first, second)));
++    }
++
++    public Map<RegionPair, BigDecimal> asMap() {
++        return distances;
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/Exclusion.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/Exclusion.java
+new file mode 100644
+index 0000000..f1ecc25
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/Exclusion.java
+@@ -0,0 +1,11 @@
++package org.reliefmatch.recommendation;
++
++/** A candidate pair excluded before ranking, retained for explainability. */
++public record Exclusion(String demandId, String supplyBatchId, String reason) {
++    public Exclusion {
++        if (demandId == null || demandId.isBlank() || supplyBatchId == null || supplyBatchId.isBlank()
++                || reason == null || reason.isBlank()) {
++            throw new IllegalArgumentException("exclusion fields must not be blank");
++        }
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationEngine.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationEngine.java
+new file mode 100644
+index 0000000..a61d8be
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationEngine.java
+@@ -0,0 +1,157 @@
++package org.reliefmatch.recommendation;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.time.LocalDate;
++import java.time.temporal.ChronoUnit;
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++
++/** Pure, deterministic implementation of the approved global greedy algorithm. */
++public final class RecommendationEngine {
++    private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
++    private static final BigDecimal TEN = BigDecimal.TEN;
++    private static final BigDecimal THREE_HUNDRED = BigDecimal.valueOf(300);
++
++    public RecommendationResult preview(RecommendationSnapshot snapshot, WeightProfile profile) {
++        Objects.requireNonNull(snapshot, "snapshot");
++        Objects.requireNonNull(profile, "profile");
++        List<Candidate> candidates = new ArrayList<>();
++        List<Exclusion> exclusions = new ArrayList<>();
++        for (Demand demand : snapshot.demands()) {
++            if (demand.gap() <= 0) {
++                continue;
++            }
++            for (SupplyBatch batch : snapshot.supplyBatches()) {
++                Candidate candidate = candidate(snapshot, demand, batch, profile, exclusions);
++                if (candidate != null) {
++                    candidates.add(candidate);
++                }
++            }
++        }
++        candidates.sort(Candidate.ORDER);
++
++        Map<String, Integer> gaps = new HashMap<>();
++        snapshot.demands().forEach(demand -> gaps.put(demand.id(), demand.gap()));
++        Map<String, Integer> stock = new HashMap<>();
++        snapshot.supplyBatches().forEach(batch -> stock.put(batch.id(), batch.remainingQuantity()));
++        List<Suggestion> suggestions = new ArrayList<>();
++        Map<String, Integer> suggestedByDemand = new HashMap<>();
++        for (Candidate candidate : candidates) {
++            int quantity = Math.min(gaps.get(candidate.demand.id()), stock.get(candidate.batch.id()));
++            if (quantity <= 0) {
++                continue;
++            }
++            gaps.computeIfPresent(candidate.demand.id(), (key, value) -> value - quantity);
++            stock.computeIfPresent(candidate.batch.id(), (key, value) -> value - quantity);
++            suggestedByDemand.merge(candidate.demand.id(), quantity, Math::addExact);
++            suggestions.add(new Suggestion(
++                    candidate.demand.id(), candidate.batch.id(), quantity, candidate.score,
++                    candidate.reason));
++        }
++
++        List<DemandSummary> summaries = snapshot.demands().stream()
++                .filter(demand -> demand.gap() > 0)
++                .map(demand -> {
++                    int initialGap = demand.gap();
++                    int suggested = suggestedByDemand.getOrDefault(demand.id(), 0);
++                    return new DemandSummary(demand.id(), demand.category(), demand.unit(), demand.urgency(),
++                            initialGap, suggested, initialGap - suggested);
++                })
++                .toList();
++        List<CategoryStats> stats = buildStats(snapshot.demands(), summaries);
++        return new RecommendationResult(profile, suggestions, summaries, stats, exclusions);
++    }
++
++    public ComparisonResult compare(RecommendationSnapshot snapshot) {
++        Objects.requireNonNull(snapshot, "snapshot");
++        return new ComparisonResult(preview(snapshot, WeightProfile.BALANCED),
++                preview(snapshot, WeightProfile.URGENCY_FIRST));
++    }
++
++    private Candidate candidate(RecommendationSnapshot snapshot, Demand demand, SupplyBatch batch,
++                                WeightProfile profile, List<Exclusion> exclusions) {
++        if (!demand.category().equals(batch.category()) || !demand.unit().equals(batch.unit())) {
++            exclusions.add(new Exclusion(demand.id(), batch.id(), "category-or-unit-mismatch"));
++            return null;
++        }
++        if (batch.remainingQuantity() <= 0) {
++            exclusions.add(new Exclusion(demand.id(), batch.id(), "no-remaining-stock"));
++            return null;
++        }
++        LocalDate businessDate = snapshot.businessDate();
++        if (batch.expiryDate().isBefore(businessDate)) {
++            exclusions.add(new Exclusion(demand.id(), batch.id(), "expired"));
++            return null;
++        }
++        BigDecimal distance = snapshot.distances().distanceBetween(demand.region(), batch.region()).orElse(null);
++        if (distance == null) {
++            exclusions.add(new Exclusion(demand.id(), batch.id(), "distance-missing"));
++            return null;
++        }
++        long remainingDays = Math.max(0, ChronoUnit.DAYS.between(businessDate, batch.expiryDate()));
++        BigDecimal expiryScore = expiryScore(remainingDays);
++        BigDecimal distanceScore = distanceScore(distance);
++        BigDecimal urgencyScore = BigDecimal.valueOf(demand.urgency()).multiply(ONE_HUNDRED)
++                .divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP);
++        BigDecimal comparisonValue = BigDecimal.valueOf(demand.urgency())
++                .multiply(ONE_HUNDRED)
++                .multiply(BigDecimal.valueOf(profile.urgencyWeight()))
++                .add(expiryScore.multiply(BigDecimal.valueOf(3L * profile.expiryWeight())))
++                .add(distanceScore.multiply(BigDecimal.valueOf(3L * profile.distanceWeight())));
++        BigDecimal total = comparisonValue.divide(THREE_HUNDRED, 12, RoundingMode.HALF_UP);
++        ScoreBreakdown score = new ScoreBreakdown(urgencyScore, expiryScore, distanceScore, total, comparisonValue);
++        String reason = "urgency=" + demand.urgency() + ", daysToExpiry=" + remainingDays
++                + ", distance=" + distance.stripTrailingZeros().toPlainString();
++        return new Candidate(demand, batch, score, reason);
++    }
++
++    private static BigDecimal expiryScore(long remainingDays) {
++        if (remainingDays >= 50) {
++            return BigDecimal.ZERO;
++        }
++        return ONE_HUNDRED.subtract(BigDecimal.valueOf(remainingDays).multiply(BigDecimal.valueOf(2)));
++    }
++
++    private static BigDecimal distanceScore(BigDecimal distance) {
++        BigDecimal score = ONE_HUNDRED.subtract(distance.multiply(TEN));
++        return score.signum() < 0 ? BigDecimal.ZERO : score;
++    }
++
++    private static List<CategoryStats> buildStats(List<Demand> demands, List<DemandSummary> summaries) {
++        Map<Key, int[]> grouped = new HashMap<>();
++        for (DemandSummary summary : summaries) {
++            Key key = new Key(summary.category(), summary.unit());
++            int[] values = grouped.computeIfAbsent(key, ignored -> new int[3]);
++            values[0] = Math.addExact(values[0], summary.suggestedQuantity());
++            values[1] = Math.addExact(values[1], summary.unmetQuantity());
++            values[2] = Math.addExact(values[2], Math.multiplyExact(summary.suggestedQuantity(), summary.urgency()));
++        }
++        return grouped.entrySet().stream().sorted(Map.Entry.comparingByKey())
++                .map(entry -> new CategoryStats(entry.getKey().category, entry.getKey().unit,
++                        entry.getValue()[0], entry.getValue()[1], entry.getValue()[2]))
++                .toList();
++    }
++
++    private record Key(String category, String unit) implements Comparable<Key> {
++        @Override
++        public int compareTo(Key other) {
++            int result = category.compareTo(other.category);
++            return result != 0 ? result : unit.compareTo(other.unit);
++        }
++    }
++
++    private record Candidate(Demand demand, SupplyBatch batch, ScoreBreakdown score, String reason) {
++        private static final Comparator<Candidate> ORDER = Comparator
++                .comparing((Candidate c) -> c.score.comparisonValue()).reversed()
++                .thenComparing((Candidate c) -> c.demand.urgency(), Comparator.reverseOrder())
++                .thenComparing(c -> c.demand.createdAt())
++                .thenComparing(c -> c.demand.id())
++                .thenComparing(c -> c.batch.expiryDate())
++                .thenComparing(c -> c.batch.id());
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationResult.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationResult.java
+new file mode 100644
+index 0000000..47c6e7b
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationResult.java
+@@ -0,0 +1,24 @@
++package org.reliefmatch.recommendation;
++
++import java.util.List;
++import java.util.Objects;
++
++/** Immutable output of one global greedy simulation. */
++public record RecommendationResult(
++        WeightProfile profile,
++        List<Suggestion> suggestions,
++        List<DemandSummary> demandSummaries,
++        List<CategoryStats> categoryStats,
++        List<Exclusion> exclusions) {
++    public RecommendationResult {
++        Objects.requireNonNull(profile, "profile");
++        suggestions = List.copyOf(suggestions);
++        demandSummaries = List.copyOf(demandSummaries);
++        categoryStats = List.copyOf(categoryStats);
++        exclusions = List.copyOf(exclusions);
++    }
++
++    public int totalSuggestedQuantity() {
++        return suggestions.stream().map(Suggestion::quantity).reduce(0, Math::addExact);
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationService.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationService.java
+new file mode 100644
+index 0000000..e90a691
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationService.java
+@@ -0,0 +1,53 @@
++package org.reliefmatch.recommendation;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.inject.Inject;
++import org.reliefmatch.persistence.Database;
++import org.reliefmatch.service.BusinessClock;
++
++import java.sql.Connection;
++import java.time.LocalDateTime;
++import java.time.ZoneOffset;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++
++@ApplicationScoped
++public class RecommendationService {
++    @Inject Database database;
++    @Inject BusinessClock businessClock;
++    private final RecommendationEngine engine=new RecommendationEngine();
++
++    public RecommendationResult preview(String profile) {
++        WeightProfile weight=weight(profile);
++        return engine.preview(snapshot(),weight);
++    }
++    public ComparisonResult compare(){return engine.compare(snapshot());}
++
++    private RecommendationSnapshot snapshot(){
++        var businessDate=businessClock.today();
++        try(Connection c=database.connection()){
++            c.setReadOnly(true); c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ); c.setAutoCommit(false);
++            try{
++                List<Demand> demands=new ArrayList<>();
++                try(var q=c.prepareStatement("SELECT id,category,unit,total_quantity,allocated_quantity,urgency,region,created_at FROM demand WHERE total_quantity>allocated_quantity ORDER BY id");var rs=q.executeQuery()){
++                    while(rs.next())demands.add(new Demand(rs.getString("id"),rs.getString("category"),rs.getString("unit"),rs.getInt("total_quantity"),rs.getInt("allocated_quantity"),rs.getInt("urgency"),rs.getString("region"),LocalDateTime.ofInstant(rs.getTimestamp("created_at").toInstant(),ZoneOffset.UTC)));
++                }
++                List<SupplyBatch> supplies=new ArrayList<>();
++                try(var q=c.prepareStatement("SELECT id,category,unit,remaining_quantity,expiry_date,region FROM supply_batch WHERE remaining_quantity>0 ORDER BY id");var rs=q.executeQuery()){
++                    while(rs.next())supplies.add(new SupplyBatch(rs.getString("id"),rs.getString("category"),rs.getString("unit"),rs.getInt("remaining_quantity"),rs.getObject("expiry_date",java.time.LocalDate.class),rs.getString("region")));
++                }
++                var distances=new HashMap<RegionPair,java.math.BigDecimal>();
++                try(var q=c.prepareStatement("SELECT from_region,to_region,distance FROM region_distance");var rs=q.executeQuery()){
++                    while(rs.next())distances.put(RegionPair.of(rs.getString(1),rs.getString(2)),rs.getBigDecimal(3));
++                }
++                RecommendationSnapshot snapshot=new RecommendationSnapshot(demands,supplies,DistanceTable.of(distances),businessDate);
++                c.commit(); return snapshot;
++            }catch(Exception e){c.rollback();throw e;}
++        }catch(Exception e){throw new IllegalStateException("Recommendation snapshot failed",e);}
++    }
++    private static WeightProfile weight(String profile){
++        try{return WeightProfile.valueOf(profile==null?"BALANCED":profile);}
++        catch(IllegalArgumentException ex){throw new IllegalArgumentException("weightProfile must be BALANCED or URGENCY_FIRST");}
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationSnapshot.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationSnapshot.java
+new file mode 100644
+index 0000000..269c046
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RecommendationSnapshot.java
+@@ -0,0 +1,29 @@
++package org.reliefmatch.recommendation;
++
++import java.time.LocalDate;
++import java.util.List;
++import java.util.Objects;
++import java.util.Comparator;
++
++/** Immutable input snapshot. The business date is captured once by the application service. */
++public record RecommendationSnapshot(
++        List<Demand> demands,
++        List<SupplyBatch> supplyBatches,
++        DistanceTable distances,
++        LocalDate businessDate) {
++
++    public RecommendationSnapshot {
++        Objects.requireNonNull(demands, "demands");
++        Objects.requireNonNull(supplyBatches, "supplyBatches");
++        Objects.requireNonNull(distances, "distances");
++        Objects.requireNonNull(businessDate, "businessDate");
++        demands = demands.stream().sorted(Comparator.comparing(Demand::id)).toList();
++        supplyBatches = supplyBatches.stream().sorted(Comparator.comparing(SupplyBatch::id)).toList();
++        if (demands.size() != demands.stream().map(Demand::id).distinct().count()) {
++            throw new IllegalArgumentException("demand IDs must be unique in a snapshot");
++        }
++        if (supplyBatches.size() != supplyBatches.stream().map(SupplyBatch::id).distinct().count()) {
++            throw new IllegalArgumentException("supply batch IDs must be unique in a snapshot");
++        }
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/RegionPair.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RegionPair.java
+new file mode 100644
+index 0000000..adc2e74
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/RegionPair.java
+@@ -0,0 +1,32 @@
++package org.reliefmatch.recommendation;
++
++import java.util.Objects;
++
++/** Canonical unordered pair used for the configured symmetric region distances. */
++public record RegionPair(String first, String second) implements Comparable<RegionPair> {
++    public RegionPair {
++        first = requireText(first, "first");
++        second = requireText(second, "second");
++    }
++
++    public static RegionPair of(String first, String second) {
++        Objects.requireNonNull(first, "first");
++        Objects.requireNonNull(second, "second");
++        return first.compareTo(second) <= 0
++                ? new RegionPair(first, second)
++                : new RegionPair(second, first);
++    }
++
++    @Override
++    public int compareTo(RegionPair other) {
++        int result = first.compareTo(other.first);
++        return result != 0 ? result : second.compareTo(other.second);
++    }
++
++    private static String requireText(String value, String field) {
++        if (value == null || value.isBlank()) {
++            throw new IllegalArgumentException(field + " must not be blank");
++        }
++        return value;
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/ScoreBreakdown.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/ScoreBreakdown.java
+new file mode 100644
+index 0000000..cb90a1a
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/ScoreBreakdown.java
+@@ -0,0 +1,32 @@
++package org.reliefmatch.recommendation;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++
++/** Exact score components plus the two-decimal display value. */
++public record ScoreBreakdown(
++        BigDecimal urgency,
++        BigDecimal expiry,
++        BigDecimal distance,
++        BigDecimal total,
++        BigDecimal comparisonValue) {
++
++    public ScoreBreakdown {
++        urgency = requireNonNegative(urgency, "urgency");
++        expiry = requireNonNegative(expiry, "expiry");
++        distance = requireNonNegative(distance, "distance");
++        total = requireNonNegative(total, "total");
++        comparisonValue = requireNonNegative(comparisonValue, "comparisonValue");
++    }
++
++    public BigDecimal displayedTotal() {
++        return total.setScale(2, RoundingMode.HALF_UP);
++    }
++
++    private static BigDecimal requireNonNegative(BigDecimal value, String name) {
++        if (value == null || value.signum() < 0) {
++            throw new IllegalArgumentException(name + " must be non-negative");
++        }
++        return value;
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/Suggestion.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/Suggestion.java
+new file mode 100644
+index 0000000..26f8263
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/Suggestion.java
+@@ -0,0 +1,28 @@
++package org.reliefmatch.recommendation;
++
++import java.util.Objects;
++
++/** One positive simulated allocation in deterministic result order. */
++public record Suggestion(
++        String demandId,
++        String supplyBatchId,
++        int quantity,
++        ScoreBreakdown score,
++        String reason) {
++    public Suggestion {
++        demandId = requireText(demandId, "demandId");
++        supplyBatchId = requireText(supplyBatchId, "supplyBatchId");
++        if (quantity <= 0) {
++            throw new IllegalArgumentException("quantity must be positive");
++        }
++        Objects.requireNonNull(score, "score");
++        reason = requireText(reason, "reason");
++    }
++
++    private static String requireText(String value, String field) {
++        if (value == null || value.isBlank()) {
++            throw new IllegalArgumentException(field + " must not be blank");
++        }
++        return value;
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/SupplyBatch.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/SupplyBatch.java
+new file mode 100644
+index 0000000..b6f153d
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/SupplyBatch.java
+@@ -0,0 +1,33 @@
++package org.reliefmatch.recommendation;
++
++import java.time.LocalDate;
++
++/** Immutable supply inventory input used by the recommendation domain service. */
++public record SupplyBatch(
++        String id,
++        String category,
++        String unit,
++        int remainingQuantity,
++        LocalDate expiryDate,
++        String region) {
++
++    public SupplyBatch {
++        id = requireText(id, "id");
++        category = requireText(category, "category");
++        unit = requireText(unit, "unit");
++        region = requireText(region, "region");
++        if (remainingQuantity < 0) {
++            throw new IllegalArgumentException("remainingQuantity must not be negative");
++        }
++        if (expiryDate == null) {
++            throw new IllegalArgumentException("expiryDate must not be null");
++        }
++    }
++
++    private static String requireText(String value, String field) {
++        if (value == null || value.isBlank()) {
++            throw new IllegalArgumentException(field + " must not be blank");
++        }
++        return value;
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/recommendation/WeightProfile.java b/reliefmatch/src/main/java/org/reliefmatch/recommendation/WeightProfile.java
+new file mode 100644
+index 0000000..4a285b5
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/recommendation/WeightProfile.java
+@@ -0,0 +1,29 @@
++package org.reliefmatch.recommendation;
++
++/** Approved recommendation presets. Percent weights sum to 100. */
++public enum WeightProfile {
++    BALANCED(40, 30, 30),
++    URGENCY_FIRST(70, 15, 15);
++
++    private final int urgencyWeight;
++    private final int expiryWeight;
++    private final int distanceWeight;
++
++    WeightProfile(int urgencyWeight, int expiryWeight, int distanceWeight) {
++        this.urgencyWeight = urgencyWeight;
++        this.expiryWeight = expiryWeight;
++        this.distanceWeight = distanceWeight;
++    }
++
++    public int urgencyWeight() {
++        return urgencyWeight;
++    }
++
++    public int expiryWeight() {
++        return expiryWeight;
++    }
++
++    public int distanceWeight() {
++        return distanceWeight;
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java b/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java
+new file mode 100644
+index 0000000..6761237
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java
+@@ -0,0 +1,40 @@
++package org.reliefmatch.security;
++
++import jakarta.annotation.Priority;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.ws.rs.Priorities;
++import jakarta.ws.rs.container.ContainerRequestContext;
++import jakarta.ws.rs.container.ContainerRequestFilter;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.ext.Provider;
++import org.reliefmatch.api.ApiError;
++import org.reliefmatch.api.RequestContext;
++import org.reliefmatch.persistence.Database;
++import java.io.IOException;
++import java.sql.Connection;
++
++@Provider
++@Priority(Priorities.AUTHENTICATION)
++@RequestScoped
++public class BasicAuthenticationFilter implements ContainerRequestFilter {
++    @Inject Database database;
++    @Inject CurrentUser currentUser;
++
++    @Override
++    public void filter(ContainerRequestContext request) throws IOException {
++        String path=request.getUriInfo().getPath();
++        if(path.equals("auth/login")||path.equals("health/ready")||path.equals("health/live")) return;
++        String header=request.getHeaderString("Authorization");
++        if(header==null||!header.startsWith("Bearer ")){reject(request);return;}
++        try(Connection connection=database.connection();var query=connection.prepareStatement("SELECT u.id,u.username,u.role,u.organization_id FROM auth_session s JOIN app_user u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>now() AND u.enabled")){
++            query.setString(1,Tokens.hash(header.substring(7).trim()));
++            try(var rows=query.executeQuery()){
++                if(!rows.next()){reject(request);return;}
++                currentUser.set(new UserIdentity(rows.getString("id"),rows.getString("username"),org.reliefmatch.domain.Role.valueOf(rows.getString("role")),rows.getString("organization_id")));
++            }
++        }catch(Exception exception){request.abortWith(Response.serverError().type(MediaType.APPLICATION_JSON_TYPE).entity(new ApiError("AUTHENTICATION_UNAVAILABLE","认证服务暂不可用",RequestContext.get())).build());}
++    }
++    private void reject(ContainerRequestContext request){request.abortWith(Response.status(Response.Status.UNAUTHORIZED).type(MediaType.APPLICATION_JSON_TYPE).entity(new ApiError("UNAUTHENTICATED","用户名或密码错误",RequestContext.get())).build());}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/security/CurrentUser.java b/reliefmatch/src/main/java/org/reliefmatch/security/CurrentUser.java
+new file mode 100644
+index 0000000..3cb8471
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/security/CurrentUser.java
+@@ -0,0 +1,22 @@
++package org.reliefmatch.security;
++
++import jakarta.enterprise.context.RequestScoped;
++import org.reliefmatch.api.ApiException;
++import org.reliefmatch.domain.Role;
++
++@RequestScoped
++public class CurrentUser {
++    private UserIdentity identity;
++
++    public UserIdentity identity() {
++        if (identity == null) throw ApiException.unauthorized();
++        return identity;
++    }
++    public void set(UserIdentity identity) { this.identity = identity; }
++    public UserIdentity require(Role role) {
++        UserIdentity user = identity();
++        if (user.role() != role) throw ApiException.forbidden();
++        return user;
++    }
++    public UserIdentity requireCoordinator() { return require(Role.COORDINATOR); }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/security/Passwords.java b/reliefmatch/src/main/java/org/reliefmatch/security/Passwords.java
+new file mode 100644
+index 0000000..425c0c4
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/security/Passwords.java
+@@ -0,0 +1,36 @@
++package org.reliefmatch.security;
++
++import javax.crypto.SecretKeyFactory;
++import javax.crypto.spec.PBEKeySpec;
++import java.security.MessageDigest;
++import java.security.SecureRandom;
++import java.util.HexFormat;
++
++public final class Passwords {
++    private static final int ITERATIONS = 210_000;
++    private static final int KEY_BITS = 256;
++    private static final SecureRandom RANDOM = new SecureRandom();
++    private Passwords() { }
++    public static String hash(String password) {
++        byte[] salt = new byte[16]; RANDOM.nextBytes(salt); return encode(password, salt, ITERATIONS);
++    }
++    private static String encode(String password, byte[] salt, int iterations) {
++        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterations, KEY_BITS);
++        try {
++            byte[] key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
++            return "pbkdf2-sha256$" + iterations + "$" + HexFormat.of().formatHex(salt) + "$" + HexFormat.of().formatHex(key);
++        } catch (Exception exception) { throw new IllegalStateException("Password hashing unavailable", exception); }
++        finally { spec.clearPassword(); }
++    }
++    public static boolean verify(String password, String encoded) {
++        try {
++            String[] parts=encoded.split("\\$");
++            if(parts.length!=4 || !parts[0].equals("pbkdf2-sha256")) return false;
++            int rounds=Integer.parseInt(parts[1]); if(rounds<100_000||rounds>1_000_000)return false;
++            byte[] salt=HexFormat.of().parseHex(parts[2]); byte[] expected=HexFormat.of().parseHex(parts[3]);
++            PBEKeySpec spec=new PBEKeySpec(password.toCharArray(),salt,rounds,expected.length*8);
++            try { byte[] actual=SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded(); return MessageDigest.isEqual(expected,actual); }
++            finally { spec.clearPassword(); }
++        } catch(Exception exception){return false;}
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/security/Tokens.java b/reliefmatch/src/main/java/org/reliefmatch/security/Tokens.java
+new file mode 100644
+index 0000000..9cbf420
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/security/Tokens.java
+@@ -0,0 +1,16 @@
++package org.reliefmatch.security;
++
++import java.security.MessageDigest;
++import java.security.SecureRandom;
++import java.util.Base64;
++import java.util.HexFormat;
++
++public final class Tokens {
++    private static final SecureRandom RANDOM = new SecureRandom();
++    private Tokens() { }
++    public static String generate() { byte[] bytes=new byte[32]; RANDOM.nextBytes(bytes); return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
++    public static String hash(String token) {
++        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
++        catch(Exception exception){throw new IllegalStateException(exception);}
++    }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/security/UserIdentity.java b/reliefmatch/src/main/java/org/reliefmatch/security/UserIdentity.java
+new file mode 100644
+index 0000000..77cbda4
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/security/UserIdentity.java
+@@ -0,0 +1,8 @@
++package org.reliefmatch.security;
++
++import org.reliefmatch.domain.Role;
++import java.security.Principal;
++
++public record UserIdentity(String id, String username, Role role, String organizationId) implements Principal {
++    @Override public String getName() { return username; }
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/service/AllocationService.java b/reliefmatch/src/main/java/org/reliefmatch/service/AllocationService.java
+new file mode 100644
+index 0000000..8bb9512
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/service/AllocationService.java
+@@ -0,0 +1,117 @@
++package org.reliefmatch.service;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.inject.Inject;
++import jakarta.json.bind.Jsonb;
++import jakarta.json.bind.JsonbBuilder;
++import org.reliefmatch.api.ApiException;
++import org.reliefmatch.domain.AllocationStatus;
++import org.reliefmatch.persistence.Database;
++import org.reliefmatch.security.UserIdentity;
++
++import java.sql.Connection;
++import java.sql.ResultSet;
++import java.sql.Timestamp;
++import java.time.Instant;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.UUID;
++
++@ApplicationScoped
++public class AllocationService {
++    @Inject Database database;
++    @Inject BusinessClock clock;
++
++    public Outcome create(CreateRequest request,UserIdentity actor){
++        if(request==null||blank(request.idempotencyKey())||request.idempotencyKey().length()>160||blank(request.demandId())||blank(request.supplyBatchId())||request.quantity()<=0)
++            throw ApiException.badRequest("INVALID_ALLOCATION","业务幂等键、需求、批次及正整数数量均为必填项");
++        if(actor.role()!=org.reliefmatch.domain.Role.COORDINATOR)throw ApiException.forbidden();
++        String fingerprint=request.demandId().trim()+"|"+request.supplyBatchId().trim()+"|"+request.quantity();
++        return database.transaction(c->{
++            try(var lock=c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")){lock.setString(1,request.idempotencyKey());lock.executeQuery().close();}
++            try(var lookup=c.prepareStatement("SELECT request_fingerprint,result_json FROM idempotency_record WHERE idempotency_key=?")){
++                lookup.setString(1,request.idempotencyKey());
++                try(var rs=lookup.executeQuery()){
++                    if(rs.next()){
++                        if(!rs.getString(1).equals(fingerprint))throw ApiException.conflict("IDEMPOTENCY_KEY_REUSED","同一业务幂等键不能用于不同请求内容");
++                        try(Jsonb jsonb=JsonbBuilder.create()){return new Outcome(jsonb.fromJson(rs.getString(2),AllocationView.class),true);}
++                    }
++                }
++            }
++            DemandRow demand=lockDemand(c,request.demandId());
++            SupplyRow supply=lockSupply(c,request.supplyBatchId());
++            if(!demand.category().equals(supply.category())||!demand.unit().equals(supply.unit()))throw ApiException.conflict("CATEGORY_OR_UNIT_MISMATCH","需求与批次类别或单位不匹配");
++            if(supply.expiryDate().isBefore(clock.today()))throw ApiException.conflict("SUPPLY_EXPIRED","物资批次已过期");
++            int gap=demand.total()-demand.allocated();
++            if(request.quantity()>gap)throw ApiException.conflict("DEMAND_GAP_EXCEEDED","分配数量超过需求缺口");
++            if(request.quantity()>supply.remaining())throw ApiException.conflict("INSUFFICIENT_STOCK","批次剩余库存不足");
++            String allocationId=UUID.randomUUID().toString(); Instant now=Instant.now();
++            try(var update=c.prepareStatement("UPDATE demand SET allocated_quantity=allocated_quantity+?,version=version+1 WHERE id=? AND allocated_quantity+?<=total_quantity")){update.setInt(1,request.quantity());update.setString(2,demand.id());update.setInt(3,request.quantity());if(update.executeUpdate()!=1)throw ApiException.conflict("DEMAND_GAP_EXCEEDED","需求缺口已变化");}
++            try(var update=c.prepareStatement("UPDATE supply_batch SET remaining_quantity=remaining_quantity-?,version=version+1 WHERE id=? AND remaining_quantity>=?")){update.setInt(1,request.quantity());update.setString(2,supply.id());update.setInt(3,request.quantity());if(update.executeUpdate()!=1)throw ApiException.conflict("INSUFFICIENT_STOCK","库存已变化");}
++            try(var insert=c.prepareStatement("INSERT INTO allocation(id,demand_id,supply_batch_id,quantity,status,idempotency_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")){insert.setString(1,allocationId);insert.setString(2,demand.id());insert.setString(3,supply.id());insert.setInt(4,request.quantity());insert.setString(5,AllocationStatus.PENDING_DELIVERY.name());insert.setString(6,request.idempotencyKey());insert.setString(7,actor.id());insert.setTimestamp(8,Timestamp.from(now));insert.executeUpdate();}
++            history(c,allocationId,null,AllocationStatus.PENDING_DELIVERY,actor.id(),now);
++            AllocationView result=new AllocationView(allocationId,demand.id(),supply.id(),request.quantity(),AllocationStatus.PENDING_DELIVERY.name(),now);
++            try(Jsonb jsonb=JsonbBuilder.create()){insertIdempotency(c,request.idempotencyKey(),fingerprint,allocationId,jsonb.toJson(result),now);}
++            publishOutbox(c,allocationId,"ALLOCATION_CONFIRMED",demand.organizationId(),supply.organizationId(),supply.category(),supply.unit(),request.quantity(),AllocationStatus.PENDING_DELIVERY,now);
++            return new Outcome(result,false);
++        });
++    }
++
++    public AllocationView update(String id,String target,UserIdentity actor){
++        AllocationStatus next;
++        try{next=AllocationStatus.valueOf(target);}catch(Exception ex){throw ApiException.badRequest("INVALID_STATUS","未知分配状态");}
++        return database.transaction(c->{
++            AllocationRow allocation=lockAllocation(c,id);
++            AllocationStatus from=allocation.status();
++            boolean cancel=next==AllocationStatus.CANCELLED&&(from==AllocationStatus.PENDING_DELIVERY||from==AllocationStatus.IN_TRANSIT);
++            boolean forward=(from==AllocationStatus.PENDING_DELIVERY&&next==AllocationStatus.IN_TRANSIT)||(from==AllocationStatus.IN_TRANSIT&&next==AllocationStatus.DELIVERED);
++            if(!cancel&&!forward)throw ApiException.conflict("INVALID_STATE_TRANSITION","分配状态转换不允许");
++            DemandRow demand=null; SupplyRow supply=null;
++            if(cancel){demand=lockDemand(c,allocation.demandId());supply=lockSupply(c,allocation.supplyId());
++                try(var q=c.prepareStatement("UPDATE demand SET allocated_quantity=allocated_quantity-?,version=version+1 WHERE id=? AND allocated_quantity>=?")){q.setInt(1,allocation.quantity());q.setString(2,demand.id());q.setInt(3,allocation.quantity());if(q.executeUpdate()!=1)throw new IllegalStateException("Demand allocation counter is inconsistent");}
++                try(var q=c.prepareStatement("UPDATE supply_batch SET remaining_quantity=remaining_quantity+?,version=version+1 WHERE id=? AND remaining_quantity+?<=initial_quantity")){q.setInt(1,allocation.quantity());q.setString(2,supply.id());q.setInt(3,allocation.quantity());if(q.executeUpdate()!=1)throw new IllegalStateException("Supply quantity is inconsistent");}
++            }
++            Instant now=Instant.now();
++            try(var q=c.prepareStatement("UPDATE allocation SET status=? WHERE id=?")){q.setString(1,next.name());q.setString(2,id);q.executeUpdate();}
++            history(c,id,from,next,actor.id(),now);
++            if(cancel)publishOutbox(c,id,"ALLOCATION_CANCELLED",demand.organizationId(),supply.organizationId(),supply.category(),supply.unit(),allocation.quantity(),next,now);
++            return new AllocationView(id,allocation.demandId(),allocation.supplyId(),allocation.quantity(),next.name(),allocation.createdAt());
++        });
++    }
++
++    public List<AllocationView> list(UserIdentity actor){
++        String sql=switch(actor.role()){
++            case COORDINATOR -> "SELECT a.* FROM allocation a ORDER BY a.created_at DESC";
++            case SHELTER -> "SELECT a.* FROM allocation a JOIN demand d ON d.id=a.demand_id WHERE d.organization_id=? ORDER BY a.created_at DESC";
++            case SUPPLIER -> "SELECT a.* FROM allocation a JOIN supply_batch b ON b.id=a.supply_batch_id WHERE b.organization_id=? ORDER BY a.created_at DESC";
++        };
++        return database.transaction(c->{try(var q=c.prepareStatement(sql)){if(actor.role()!=org.reliefmatch.domain.Role.COORDINATOR)q.setString(1,actor.organizationId());try(var rs=q.executeQuery()){List<AllocationView> out=new ArrayList<>();while(rs.next())out.add(view(rs));return List.copyOf(out);}}});
++    }
++
++    private DemandRow lockDemand(Connection c,String id)throws Exception{try(var q=c.prepareStatement("SELECT id,organization_id,category,unit,total_quantity,allocated_quantity FROM demand WHERE id=? FOR UPDATE")){q.setString(1,id);try(var rs=q.executeQuery()){if(!rs.next())throw ApiException.notFound("需求不存在");return new DemandRow(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getInt(5),rs.getInt(6));}}}
++    private SupplyRow lockSupply(Connection c,String id)throws Exception{try(var q=c.prepareStatement("SELECT id,organization_id,category,unit,remaining_quantity,expiry_date FROM supply_batch WHERE id=? FOR UPDATE")){q.setString(1,id);try(var rs=q.executeQuery()){if(!rs.next())throw ApiException.notFound("物资批次不存在");return new SupplyRow(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getInt(5),rs.getObject(6,LocalDate.class));}}}
++    private AllocationRow lockAllocation(Connection c,String id)throws Exception{try(var q=c.prepareStatement("SELECT id,demand_id,supply_batch_id,quantity,status,created_at FROM allocation WHERE id=? FOR UPDATE")){q.setString(1,id);try(var rs=q.executeQuery()){if(!rs.next())throw ApiException.notFound("分配不存在");return new AllocationRow(rs.getString(1),rs.getString(2),rs.getString(3),rs.getInt(4),AllocationStatus.valueOf(rs.getString(5)),rs.getTimestamp(6).toInstant());}}}
++    private void history(Connection c,String id,AllocationStatus from,AllocationStatus to,String actor,Instant now)throws Exception{try(var q=c.prepareStatement("INSERT INTO allocation_history(allocation_id,from_status,to_status,operator_id,occurred_at) VALUES(?,?,?,?,?)")){q.setString(1,id);q.setString(2,from==null?null:from.name());q.setString(3,to.name());q.setString(4,actor);q.setTimestamp(5,Timestamp.from(now));q.executeUpdate();}}
++    private void insertIdempotency(Connection c,String key,String fingerprint,String allocation,String json,Instant now)throws Exception{try(var q=c.prepareStatement("INSERT INTO idempotency_record(idempotency_key,request_fingerprint,allocation_id,result_json,created_at) VALUES(?,?,?,?,?)")){q.setString(1,key);q.setString(2,fingerprint);q.setString(3,allocation);q.setString(4,json);q.setTimestamp(5,Timestamp.from(now));q.executeUpdate();}}
++
++    private void publishOutbox(Connection c,String allocation,String type,String shelterOrg,String supplierOrg,String category,String unit,int quantity,AllocationStatus status,Instant now)throws Exception{
++        String id=UUID.randomUUID().toString(); LinkedHashSet<String> recipients=new LinkedHashSet<>();
++        try(var q=c.prepareStatement("SELECT id FROM app_user WHERE (role='COORDINATOR') OR (role='SHELTER' AND organization_id=?) OR (role='SUPPLIER' AND organization_id=?) ORDER BY id")){q.setString(1,shelterOrg);q.setString(2,supplierOrg);try(var rs=q.executeQuery()){while(rs.next())recipients.add(rs.getString(1));}}
++        EventPayload payload=new EventPayload(id,type,allocation,category,unit,quantity,status.name(),now,recipients.stream().toList());
++        try(Jsonb jsonb=JsonbBuilder.create();var q=c.prepareStatement("INSERT INTO outbox_event(event_id,event_type,allocation_id,payload,recipient_ids,status,attempt_count,next_attempt_at,created_at) VALUES(?,?,?,?,?,'PENDING',0,?,?)")){
++            q.setString(1,id);q.setString(2,type);q.setString(3,allocation);q.setString(4,jsonb.toJson(payload));q.setString(5,jsonb.toJson(payload.recipientIds()));q.setTimestamp(6,Timestamp.from(now));q.setTimestamp(7,Timestamp.from(now));q.executeUpdate();
++        }
++    }
++    private static AllocationView view(ResultSet rs)throws Exception{return new AllocationView(rs.getString("id"),rs.getString("demand_id"),rs.getString("supply_batch_id"),rs.getInt("quantity"),rs.getString("status"),rs.getTimestamp("created_at").toInstant());}
++    private static boolean blank(String x){return x==null||x.isBlank();}
++    private record DemandRow(String id,String organizationId,String category,String unit,int total,int allocated){}
++    private record SupplyRow(String id,String organizationId,String category,String unit,int remaining,LocalDate expiryDate){}
++    private record AllocationRow(String id,String demandId,String supplyId,int quantity,AllocationStatus status,Instant createdAt){}
++    public record CreateRequest(String idempotencyKey,String demandId,String supplyBatchId,int quantity){}
++    public record StatusRequest(String status){}
++    public record AllocationView(String id,String demandId,String supplyBatchId,int quantity,String status,Instant createdAt){}
++    public record Outcome(AllocationView result,boolean replayed){}
++    public record EventPayload(String eventId,String eventType,String allocationId,String category,String unit,int quantity,String status,Instant occurredAt,List<String> recipientIds){}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/service/BusinessClock.java b/reliefmatch/src/main/java/org/reliefmatch/service/BusinessClock.java
+new file mode 100644
+index 0000000..36f7e72
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/service/BusinessClock.java
+@@ -0,0 +1,20 @@
++package org.reliefmatch.service;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import java.time.Clock;
++import java.time.LocalDate;
++import java.time.ZoneId;
++
++@ApplicationScoped
++public class BusinessClock {
++    public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
++    private final Clock clock;
++    public BusinessClock() { this(Clock.systemUTC()); }
++    public BusinessClock(Clock clock) { this.clock=clock; }
++    public LocalDate today() {
++        String fixed=System.getenv("BUSINESS_DATE");
++        if(fixed!=null&&!fixed.isBlank())return LocalDate.parse(fixed.trim());
++        return LocalDate.now(clock.withZone(ZONE));
++    }
++    public Clock clock() { return clock; }
++}
+diff --git a/reliefmatch/src/main/resources/META-INF/beans.xml b/reliefmatch/src/main/resources/META-INF/beans.xml
+new file mode 100644
+index 0000000..9aa69c2
+--- /dev/null
++++ b/reliefmatch/src/main/resources/META-INF/beans.xml
+@@ -0,0 +1,2 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<beans xmlns="https://jakarta.ee/xml/ns/jakartaee" bean-discovery-mode="annotated" version="4.0"/>
+diff --git a/reliefmatch/src/main/resources/META-INF/persistence.xml b/reliefmatch/src/main/resources/META-INF/persistence.xml
+new file mode 100644
+index 0000000..143e8e2
+--- /dev/null
++++ b/reliefmatch/src/main/resources/META-INF/persistence.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.1">
++  <persistence-unit name="reliefmatch" transaction-type="JTA">
++    <jta-data-source>java:jboss/datasources/ReliefMatchJpaDS</jta-data-source>
++    <properties>
++      <property name="jakarta.persistence.schema-generation.database.action" value="none"/>
++    </properties>
++  </persistence-unit>
++</persistence>
+diff --git a/reliefmatch/src/main/resources/db/migration/V1__schema.sql b/reliefmatch/src/main/resources/db/migration/V1__schema.sql
+new file mode 100644
+index 0000000..5fb0ba1
+--- /dev/null
++++ b/reliefmatch/src/main/resources/db/migration/V1__schema.sql
+@@ -0,0 +1,16 @@
++CREATE TABLE organization (id VARCHAR(80) PRIMARY KEY, name VARCHAR(200) NOT NULL, type VARCHAR(30) NOT NULL CHECK (type IN ('SHELTER','SUPPLIER')), region VARCHAR(80) NOT NULL);
++CREATE TABLE app_user (id VARCHAR(80) PRIMARY KEY, username VARCHAR(120) UNIQUE NOT NULL, password_hash VARCHAR(300) NOT NULL, role VARCHAR(30) NOT NULL CHECK (role IN ('SHELTER','SUPPLIER','COORDINATOR')), organization_id VARCHAR(80) REFERENCES organization(id), enabled BOOLEAN NOT NULL DEFAULT TRUE);
++CREATE TABLE auth_session (token_hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(80) NOT NULL REFERENCES app_user(id), expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
++CREATE INDEX auth_session_expiry_idx ON auth_session(expires_at);
++CREATE TABLE supply_batch (id VARCHAR(80) PRIMARY KEY, organization_id VARCHAR(80) NOT NULL REFERENCES organization(id), category VARCHAR(80) NOT NULL, unit VARCHAR(40) NOT NULL, initial_quantity INTEGER NOT NULL CHECK (initial_quantity > 0), remaining_quantity INTEGER NOT NULL CHECK (remaining_quantity >= 0 AND remaining_quantity <= initial_quantity), expiry_date DATE NOT NULL, region VARCHAR(80) NOT NULL, version BIGINT NOT NULL DEFAULT 0);
++CREATE TABLE demand (id VARCHAR(80) PRIMARY KEY, organization_id VARCHAR(80) NOT NULL REFERENCES organization(id), category VARCHAR(80) NOT NULL, unit VARCHAR(40) NOT NULL, total_quantity INTEGER NOT NULL CHECK (total_quantity > 0), allocated_quantity INTEGER NOT NULL DEFAULT 0 CHECK (allocated_quantity >= 0 AND allocated_quantity <= total_quantity), urgency SMALLINT NOT NULL CHECK (urgency BETWEEN 1 AND 3), region VARCHAR(80) NOT NULL, created_at TIMESTAMPTZ NOT NULL, version BIGINT NOT NULL DEFAULT 0);
++CREATE TABLE region_distance (from_region VARCHAR(80) NOT NULL, to_region VARCHAR(80) NOT NULL, distance NUMERIC(12,4) NOT NULL CHECK (distance >= 0), PRIMARY KEY(from_region,to_region));
++CREATE TABLE allocation (id VARCHAR(80) PRIMARY KEY, demand_id VARCHAR(80) NOT NULL REFERENCES demand(id), supply_batch_id VARCHAR(80) NOT NULL REFERENCES supply_batch(id), quantity INTEGER NOT NULL CHECK (quantity > 0), status VARCHAR(30) NOT NULL CHECK (status IN ('PENDING_DELIVERY','IN_TRANSIT','DELIVERED','CANCELLED')), idempotency_key VARCHAR(160) UNIQUE NOT NULL, created_by VARCHAR(80) NOT NULL REFERENCES app_user(id), created_at TIMESTAMPTZ NOT NULL);
++CREATE TABLE allocation_history (id BIGSERIAL PRIMARY KEY, allocation_id VARCHAR(80) NOT NULL REFERENCES allocation(id), from_status VARCHAR(30), to_status VARCHAR(30) NOT NULL, operator_id VARCHAR(80) NOT NULL REFERENCES app_user(id), occurred_at TIMESTAMPTZ NOT NULL);
++CREATE TABLE idempotency_record (idempotency_key VARCHAR(160) PRIMARY KEY, request_fingerprint VARCHAR(512) NOT NULL, allocation_id VARCHAR(80) NOT NULL REFERENCES allocation(id), result_json TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL);
++CREATE TABLE outbox_event (event_id VARCHAR(80) PRIMARY KEY, event_type VARCHAR(40) NOT NULL, allocation_id VARCHAR(80) NOT NULL REFERENCES allocation(id), payload TEXT NOT NULL, recipient_ids TEXT NOT NULL, status VARCHAR(20) NOT NULL CHECK(status IN ('PENDING','SENDING','SENT','FAILED')), attempt_count INTEGER NOT NULL DEFAULT 0, next_attempt_at TIMESTAMPTZ NOT NULL, lease_owner VARCHAR(120), lease_until TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL);
++CREATE TABLE notification (id BIGSERIAL PRIMARY KEY, event_id VARCHAR(80) NOT NULL REFERENCES outbox_event(event_id), recipient_id VARCHAR(80) NOT NULL REFERENCES app_user(id), category VARCHAR(80) NOT NULL, quantity INTEGER NOT NULL, status VARCHAR(30) NOT NULL, occurred_at TIMESTAMPTZ NOT NULL, read_at TIMESTAMPTZ, UNIQUE(event_id,recipient_id));
++CREATE INDEX allocation_demand_idx ON allocation(demand_id);
++CREATE INDEX allocation_supply_idx ON allocation(supply_batch_id);
++CREATE INDEX outbox_pending_idx ON outbox_event(status,next_attempt_at);
++CREATE INDEX notification_recipient_idx ON notification(recipient_id,id);
+diff --git a/reliefmatch/src/main/resources/db/migration/V2__seed_demo_data.sql b/reliefmatch/src/main/resources/db/migration/V2__seed_demo_data.sql
+new file mode 100644
+index 0000000..6a3522a
+--- /dev/null
++++ b/reliefmatch/src/main/resources/db/migration/V2__seed_demo_data.sql
+@@ -0,0 +1,4 @@
++INSERT INTO organization(id,name,type,region) VALUES ('shelter-01','Demo Shelter','SHELTER','R1'),('supplier-01','Demo Supply Group','SUPPLIER','R2') ON CONFLICT(id) DO NOTHING;
++INSERT INTO region_distance(from_region,to_region,distance) VALUES ('R1','R1',0),('R2','R2',0),('R1','R2',2),('R2','R1',2) ON CONFLICT(from_region,to_region) DO NOTHING;
++INSERT INTO supply_batch(id,organization_id,category,unit,initial_quantity,remaining_quantity,expiry_date,region) VALUES ('demo-water-batch','supplier-01','WATER','BOX',20,20,DATE '2027-01-13','R2') ON CONFLICT(id) DO NOTHING;
++INSERT INTO demand(id,organization_id,category,unit,total_quantity,allocated_quantity,urgency,region,created_at) VALUES ('demo-water-demand','shelter-01','WATER','BOX',10,0,3,'R1',now()) ON CONFLICT(id) DO NOTHING;
+diff --git a/reliefmatch/src/main/webapp/WEB-INF/beans.xml b/reliefmatch/src/main/webapp/WEB-INF/beans.xml
+new file mode 100644
+index 0000000..9aa69c2
+--- /dev/null
++++ b/reliefmatch/src/main/webapp/WEB-INF/beans.xml
+@@ -0,0 +1,2 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<beans xmlns="https://jakarta.ee/xml/ns/jakartaee" bean-discovery-mode="annotated" version="4.0"/>
+diff --git a/reliefmatch/src/main/webapp/WEB-INF/jboss-web.xml b/reliefmatch/src/main/webapp/WEB-INF/jboss-web.xml
+new file mode 100644
+index 0000000..37238d0
+--- /dev/null
++++ b/reliefmatch/src/main/webapp/WEB-INF/jboss-web.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<jboss-web xmlns="http://www.jboss.com/xml/ns/javaee" version="8.0">
++  <context-root>/reliefmatch</context-root>
++</jboss-web>
+diff --git a/reliefmatch/src/main/webapp/app.css b/reliefmatch/src/main/webapp/app.css
+new file mode 100644
+index 0000000..6bfbf3c
+--- /dev/null
++++ b/reliefmatch/src/main/webapp/app.css
+@@ -0,0 +1 @@
++:root{font-family:Inter,"Segoe UI",sans-serif;color:#12221f;background:#f3f6f3;--green:#176b57;--mint:#dcefe8;--line:#dbe4df;--muted:#60716c}*{box-sizing:border-box}body{margin:0}header{background:#123c35;color:#fff;padding:30px max(24px,calc((100vw - 1120px)/2));display:flex;justify-content:space-between;align-items:center}header small{letter-spacing:.16em;color:#a4d6c7}header h1{margin:6px 0;font-size:32px}header p{margin:0;color:#c3ddd4}main{max-width:1120px;margin:32px auto;padding:0 20px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px;margin-bottom:18px;box-shadow:0 8px 26px #12221f08}#login{max-width:440px;margin:64px auto}form{display:grid;gap:14px}label{display:grid;gap:6px;font-size:14px;color:#4c5e58}input,select{font:inherit;padding:11px 12px;border:1px solid #cbd8d2;border-radius:8px;background:#fff}button{font:inherit;font-weight:600;color:#fff;background:var(--green);border:0;padding:11px 16px;border-radius:8px;cursor:pointer}button.secondary{background:#e5f1ec;color:#175946}button.danger{background:#a23838}nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}nav button{background:#fff;color:#33564c;border:1px solid var(--line)}nav button.active{background:var(--green);color:#fff}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.stat{padding:18px;background:#f6faf7;border-radius:10px}.stat strong{display:block;font-size:24px;color:var(--green)}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{text-align:left;padding:11px;border-bottom:1px solid var(--line);font-size:14px}th{color:var(--muted);font-weight:600}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.toolbar input,.toolbar select{min-width:130px}.muted{color:var(--muted)}.error{color:#a23838;min-height:1.2em}.pill{display:inline-block;padding:4px 9px;border-radius:20px;background:var(--mint);color:#176b57;font-size:12px}footer{text-align:center;color:#72817c;padding:28px;font-size:13px}@media(max-width:600px){header{padding:22px 18px}table{display:block;overflow:auto}}
+diff --git a/reliefmatch/src/main/webapp/app.js b/reliefmatch/src/main/webapp/app.js
+new file mode 100644
+index 0000000..45ab572
+--- /dev/null
++++ b/reliefmatch/src/main/webapp/app.js
+@@ -0,0 +1,14 @@
++const base='/reliefmatch/api';let token=sessionStorage.getItem('rm-token')||'';let me=null;let active='需求';
++const $=s=>document.querySelector(s);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
++async function api(path,options={}){const headers={'Content-Type':'application/json',...(options.headers||{})};if(token)headers.Authorization=`Bearer ${token}`;const res=await fetch(base+path,{...options,headers});if(res.status===401&&path!='/auth/login'){logout();throw Error('登录已过期，请重新登录')}if(res.status===204)return null;const body=await res.json().catch(()=>null);if(!res.ok)throw Error(body?.message||`请求失败 (${res.status})`);return body}
++$('#login-form').addEventListener('submit',async e=>{e.preventDefault();$('#login-error').textContent='';const data=Object.fromEntries(new FormData(e.currentTarget));try{const result=await api('/auth/login',{method:'POST',body:JSON.stringify(data)});token=result.accessToken;sessionStorage.setItem('rm-token',token);me=result.user;showWorkspace()}catch(err){$('#login-error').textContent=err.message}});
++function logout(){if(token)api('/auth/logout',{method:'POST'}).catch(()=>{});sessionStorage.removeItem('rm-token');token='';me=null;$('#workspace').hidden=true;$('#login').hidden=false;$('#identity').textContent=''}
++function showWorkspace(){if(!me)return;$('#login').hidden=true;$('#workspace').hidden=false;$('#identity').innerHTML=`<span class="pill">${esc(me.role)}</span> ${esc(me.username)} <button id="logout" class="secondary">退出</button>`;$('#logout').onclick=logout;const labels=me.role==='COORDINATOR'?['需求','物资','推荐','分配','通知']:me.role==='SHELTER'?['需求','物资','分配','通知']:['需求','物资','分配','通知'];$('#tabs').innerHTML=labels.map(x=>`<button class="${x===active?'active':''}" data-tab="${x}">${x}</button>`).join('');$('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{active=b.dataset.tab;showWorkspace();loadTab()});loadTab()}
++function section(title,body){$('#content').innerHTML=`<section class="card"><h2>${title}</h2>${body}</section>`}
++async function loadTab(){try{if(active==='需求')await demands();else if(active==='物资')await supplies();else if(active==='推荐')await recommendations();else if(active==='分配')await allocations();else await notifications()}catch(e){section(active,`<p class="error">${esc(e.message)}</p>`)} }
++async function demands(){const list=await api('/demands');const create=me.role!=='SUPPLIER'?`<form id="demand-form" class="grid">${me.role==='COORDINATOR'?'<label>受助组织<input name="organizationId" value="shelter-01" required></label>':''}<label>物资类别<input name="category" value="WATER" required></label><label>单位<input name="unit" value="BOX" required></label><label>数量<input name="quantity" type="number" min="1" value="10" required></label><label>紧急等级<select name="urgency"><option>3</option><option>2</option><option>1</option></select></label><label>区域<input name="region" value="R1" required></label><button>登记需求</button></form>`:'';section('需求登记与跟踪',`${create}<table><thead><tr><th>需求</th><th>组织</th><th>类别</th><th>数量</th><th>缺口</th><th>紧急等级</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.organizationId)}</td><td>${esc(x.category)} (${esc(x.unit)})</td><td>${x.quantity}</td><td>${x.gap}</td><td>${x.urgency}</td></tr>`).join('')}</tbody></table>`);const f=$('#demand-form');if(f)f.onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(f));x.quantity=Number(x.quantity);x.urgency=Number(x.urgency);try{await api('/demands',{method:'POST',body:JSON.stringify(x)});await demands()}catch(err){alert(err.message)}}}
++async function supplies(){const list=await api('/supplies');const create=me.role==='SUPPLIER'?'<form id="supply-form" class="grid"><label>物资类别<input name="category" value="WATER" required></label><label>单位<input name="unit" value="BOX" required></label><label>数量<input name="quantity" type="number" min="1" value="20" required></label><label>到期日期<input name="expiryDate" type="date" required></label><label>区域<input name="region" value="R2" required></label><button>登记批次</button></form>':'';section('物资批次',`${create}<table><thead><tr><th>批次</th><th>组织</th><th>类别</th><th>剩余</th><th>到期</th><th>区域</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.organizationId)}</td><td>${esc(x.category)} (${esc(x.unit)})</td><td>${x.remainingQuantity}/${x.initialQuantity}</td><td>${esc(x.expiryDate)}</td><td>${esc(x.region)}</td></tr>`).join('')}</tbody></table>`);const f=$('#supply-form');if(f)f.onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(f));x.quantity=Number(x.quantity);try{await api('/supplies',{method:'POST',body:JSON.stringify(x)});await supplies()}catch(err){alert(err.message)}}}
++async function recommendations(){const result=await api('/recommendations/compare',{method:'POST',body:'{}'});const render=(title,x)=>`<h3>${title}</h3><div class="grid">${x.categoryStats.map(s=>`<div class="stat"><strong>${s.suggestedQuantity} / ${s.unmetQuantity}</strong><span>${esc(s.category)} (${esc(s.unit)}) · 覆盖 / 未满足</span><br>加权覆盖 ${s.weightedCoverageScore}</div>`).join('')}</div><table><thead><tr><th>需求</th><th>批次</th><th>建议量</th><th>总分</th><th>原因</th></tr></thead><tbody>${x.suggestions.map(s=>`<tr><td>${esc(s.demandId)}</td><td>${esc(s.supplyBatchId)}</td><td>${s.quantity}</td><td>${s.score.displayedTotal??Number(s.score.total).toFixed(2)}</td><td>${esc(s.reason)}</td></tr>`).join('')}</tbody></table>`;section('全局推荐比较',render('均衡',result.balanced)+render('紧急优先',result.urgencyFirst)+'<p class="muted">比较为当前库存快照的模拟，确认分配时会重新检查库存。</p>')}
++async function allocations(){const list=await api('/allocations');const create=me.role==='COORDINATOR'?'<form id="alloc-form" class="grid"><label>需求 ID<input name="demandId" required></label><label>批次 ID<input name="supplyBatchId" required></label><label>数量<input name="quantity" type="number" min="1" required></label><button>确认分配</button></form>':'';section('分配与状态',`${create}<table><thead><tr><th>分配</th><th>需求</th><th>批次</th><th>数量</th><th>状态</th><th>操作</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.demandId)}</td><td>${esc(x.supplyBatchId)}</td><td>${x.quantity}</td><td>${esc(x.status)}</td><td>${me.role==='COORDINATOR'?`<select data-status="${esc(x.id)}"><option value="">选择状态</option><option value="IN_TRANSIT">运输中</option><option value="DELIVERED">已交付</option><option value="CANCELLED">取消</option></select><button data-update="${esc(x.id)}">更新</button>`:''}</td></tr>`).join('')}</tbody></table>`);const f=$('#alloc-form');if(f)f.onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(f));x.quantity=Number(x.quantity);x.idempotencyKey=crypto.randomUUID();try{await api('/allocations',{method:'POST',body:JSON.stringify(x)});await allocations()}catch(err){alert(err.message)}};document.querySelectorAll('[data-update]').forEach(b=>b.onclick=async()=>{const id=b.dataset.update;const status=document.querySelector(`[data-status="${CSS.escape(id)}"]`).value;if(!status)return;try{await api(`/allocations/${encodeURIComponent(id)}/status`,{method:'PATCH',body:JSON.stringify({status})});await allocations()}catch(err){alert(err.message)}})}
++async function notifications(){const list=await api('/notifications');section('站内通知',`<table><thead><tr><th>时间（北京时间）</th><th>类别</th><th>数量</th><th>状态</th><th>已读</th></tr></thead><tbody>${list.map(x=>`<tr><td>${new Date(x.occurredAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}</td><td>${esc(x.category)}</td><td>${x.quantity}</td><td>${esc(x.status)}</td><td>${x.readAt?'已读':`<button data-read="${x.id}">标为已读</button>`}</td></tr>`).join('')}</tbody></table>`);document.querySelectorAll('[data-read]').forEach(b=>b.onclick=async()=>{await api(`/notifications/${b.dataset.read}/read`,{method:'PATCH'});await notifications()})}
++if(token){api('/auth/me').then(user=>{me=user;showWorkspace()}).catch(()=>{})}
+diff --git a/reliefmatch/src/main/webapp/index.html b/reliefmatch/src/main/webapp/index.html
+new file mode 100644
+index 0000000..6b9b16a
+--- /dev/null
++++ b/reliefmatch/src/main/webapp/index.html
+@@ -0,0 +1,5 @@
++<!doctype html>
++<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ReliefMatch 应急物资协调</title><link rel="stylesheet" href="app.css"></head>
++<body><header><div><small>RELIEF COORDINATION</small><h1>ReliefMatch</h1><p>需求、库存与分配协同工作台</p></div><div id="identity"></div></header>
++<main><section id="login" class="card"><h2>登录</h2><p>演示账号由部署初始化。首次本地演示密码见 README。</p><form id="login-form"><label>用户名<input name="username" required autocomplete="username"></label><label>密码<input type="password" name="password" required autocomplete="current-password"></label><button>进入工作台</button><p class="error" id="login-error"></p></form></section>
++<section id="workspace" hidden><nav id="tabs"></nav><div id="content"></div></section></main><footer>课程模拟环境 · 推荐为可解释的辅助建议，由协调者确认最终分配</footer><script src="app.js"></script></body></html>
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
+new file mode 100644
+index 0000000..ffee567
+--- /dev/null
++++ b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
+@@ -0,0 +1,113 @@
++package org.reliefmatch.api;
++
++import org.junit.jupiter.api.Tag;
++import org.junit.jupiter.api.Test;
++
++import java.net.URI;
++import java.net.http.HttpClient;
++import java.net.http.HttpRequest;
++import java.net.http.HttpResponse;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++import java.util.concurrent.Executors;
++import java.util.concurrent.TimeUnit;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++@Tag("integration")
++class ApplicationEndToEndIT {
++    private final HttpClient client=HttpClient.newHttpClient();
++    private final String api=System.getProperty("reliefmatch.baseUrl","http://localhost:8080")+"/reliefmatch/api";
++    private final String password=System.getenv().getOrDefault("DEMO_PASSWORD","[REDACTED-DEMO-PASSWORD]");
++
++    @Test void authenticatedBusinessFlowDatabaseConsistencyAndJmsNotifications() throws Exception {
++        HttpResponse<String> ready=send("GET","/health/ready",null,null);
++        assertEquals(200,ready.statusCode(),ready.body());
++        String coordinator=login("coord-demo"); String shelter=login("shelter-demo"); String supplier=login("supplier-demo");
++        assertEquals(401,send("GET","/demands",null,null).statusCode());
++        String suffix=UUID.randomUUID().toString(); String category="IT_WATER_"+suffix.replace("-","").substring(0,10);
++
++        JsonObject demand=postJson("/demands",coordinator,"organizationId","shelter-01","category",category,"unit","BOX","quantity",10,"urgency",3,"region","R1");
++        String demandId=demand.getString("id");
++        JsonObject batch=postJson("/supplies",supplier,"category",category,"unit","BOX","quantity",8,"expiryDate",LocalDate.of(2026,12,14).plusDays(25).toString(),"region","R2");
++        String batchId=batch.getString("id");
++
++        HttpResponse<String> compare=send("POST","/recommendations/compare",coordinator,"{}");
++        assertEquals(200,compare.statusCode(),compare.body());
++        assertTrue(compare.body().contains(demandId)); assertTrue(compare.body().contains(batchId));
++        assertEquals(403,send("POST","/recommendations/compare",supplier,"{}").statusCode());
++
++        String idem=UUID.randomUUID().toString(); String allocate=allocationBody(idem,demandId,batchId,4);
++        HttpResponse<String> created=send("POST","/allocations",coordinator,allocate);
++        assertEquals(201,created.statusCode(),created.body()); String allocationId=json(created.body()).getString("id");
++        HttpResponse<String> replay=send("POST","/allocations",coordinator,allocate);
++        assertEquals(200,replay.statusCode(),replay.body()); assertEquals(allocationId,json(replay.body()).getString("id"));
++        assertEquals(409,send("POST","/allocations",coordinator,allocationBody(idem,demandId,batchId,3)).statusCode());
++
++        assertTrue(send("GET","/demands",supplier,null).body().contains(demandId));
++        assertTrue(send("GET","/supplies",shelter,null).body().contains(batchId));
++        assertEquals(403,send("POST","/supplies",shelter,"{}" ).statusCode());
++        assertEquals(200,send("PATCH","/allocations/"+allocationId+"/status",coordinator,"{\"status\":\"IN_TRANSIT\"}").statusCode());
++        assertEquals(200,send("PATCH","/allocations/"+allocationId+"/status",coordinator,"{\"status\":\"DELIVERED\"}").statusCode());
++        assertEquals(409,send("PATCH","/allocations/"+allocationId+"/status",coordinator,"{\"status\":\"CANCELLED\"}").statusCode());
++
++        String cancelKey=UUID.randomUUID().toString();
++        HttpResponse<String> cancelAllocation=send("POST","/allocations",coordinator,allocationBody(cancelKey,demandId,batchId,1));
++        assertEquals(201,cancelAllocation.statusCode(),cancelAllocation.body());
++        String cancelId=json(cancelAllocation.body()).getString("id");
++        assertEquals(200,send("PATCH","/allocations/"+cancelId+"/status",coordinator,"{\"status\":\"CANCELLED\"}").statusCode());
++        assertEquals(409,send("PATCH","/allocations/"+cancelId+"/status",coordinator,"{\"status\":\"CANCELLED\"}").statusCode());
++        assertTrue(send("GET","/supplies",supplier,null).body().contains("\"remainingQuantity\":4"));
++        assertTrue(send("GET","/demands",shelter,null).body().contains("\"allocated\":4"));
++
++        assertConcurrentLimit(coordinator,category+"_RACE",suffix);
++        awaitNotifications(coordinator,shelter,supplier);
++    }
++
++    private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
++        JsonObject demand=postJson("/demands",coordinator,"organizationId","shelter-01","category",category,"unit","BOX","quantity",1,"urgency",2,"region","R1");
++        JsonObject batch=postJson("/supplies",login("supplier-demo"),"category",category,"unit","BOX","quantity",1,"expiryDate",LocalDate.of(2026,12,14).plusDays(10).toString(),"region","R1");
++        var pool=Executors.newFixedThreadPool(8);
++        try{
++            List<java.util.concurrent.Future<Integer>> futures=new ArrayList<>();
++            for(int i=0;i<8;i++){String key=suffix+"-race-"+i;futures.add(pool.submit(()->send("POST","/allocations",coordinator,allocationBody(key,demand.getString("id"),batch.getString("id"),1)).statusCode()));}
++            long successes=0; for(var future:futures){int status=future.get(30,TimeUnit.SECONDS);if(status==201)successes++;else assertEquals(409,status,"unexpected concurrent allocation response");}
++            assertEquals(1,successes,"finite stock and demand may be allocated only once");
++        }finally{pool.shutdownNow();}
++    }
++
++    private void awaitNotifications(String coordinator,String shelter,String supplier)throws Exception{
++        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(35);
++        while(System.nanoTime()<until){
++            if(count(send("GET","/notifications",coordinator,null).body())>=3&&count(send("GET","/notifications",shelter,null).body())>=3&&count(send("GET","/notifications",supplier,null).body())>=3)return;
++            Thread.sleep(500);
++        }
++        fail("JMS-confirmed and cancelled allocations did not produce notifications for every target role");
++    }
++    private static int count(String body){return (int) java.util.regex.Pattern.compile("\\\"eventId\\\"").matcher(body).results().count();}
++    private String login(String username)throws Exception{
++        HttpResponse<String> response=send("POST","/auth/login",null,"{\"username\":\""+username+"\",\"password\":\""+password+"\"}");
++        assertEquals(200,response.statusCode(),response.body());return json(response.body()).getString("accessToken");
++    }
++    private JsonObject postJson(String path,String token,Object... pairs)throws Exception{
++        StringBuilder body=new StringBuilder("{");for(int i=0;i<pairs.length;i+=2){if(i>0)body.append(',');body.append('"').append(pairs[i]).append("\":");Object value=pairs[i+1];if(value instanceof Number)body.append(value);else body.append('"').append(value).append('"');}body.append('}');
++        HttpResponse<String> response=send("POST",path,token,body.toString());assertEquals(201,response.statusCode(),response.body());return json(response.body());
++    }
++    private HttpResponse<String> send(String method,String path,String token,String body)throws Exception{
++        HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(api+path)).header("Content-Type","application/json");if(token!=null)builder.header("Authorization","Bearer "+token);
++        if(body==null)builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.method(method,HttpRequest.BodyPublishers.ofString(body));
++        return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
++    }
++    private static JsonObject json(String body){
++        String id=stringField(body,"id");String token=stringField(body,"accessToken");
++        return new JsonObject(id,token);
++    }
++    private static String stringField(String body,String field){
++        var matcher=java.util.regex.Pattern.compile("\\\""+field+"\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").matcher(body);
++        if(!matcher.find())throw new AssertionError("Missing JSON string field "+field+" in "+body);return matcher.group(1);
++    }
++    private record JsonObject(String id,String accessToken){String getString(String field){return switch(field){case "id"->id;case "accessToken"->accessToken;default->throw new IllegalArgumentException(field);};}}
++    private static String allocationBody(String key,String demand,String batch,int quantity){return "{\"idempotencyKey\":\""+key+"\",\"demandId\":\""+demand+"\",\"supplyBatchId\":\""+batch+"\",\"quantity\":"+quantity+"}";}
++}
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/messaging/ArtemisJmsIT.java b/reliefmatch/src/test/java/org/reliefmatch/messaging/ArtemisJmsIT.java
+new file mode 100644
+index 0000000..33ec9f8
+--- /dev/null
++++ b/reliefmatch/src/test/java/org/reliefmatch/messaging/ArtemisJmsIT.java
+@@ -0,0 +1,33 @@
++package org.reliefmatch.messaging;
++
++import jakarta.jms.DeliveryMode;
++import jakarta.jms.TextMessage;
++import org.apache.activemq.artemis.jms.client.ActiveMQConnectionFactory;
++import org.junit.jupiter.api.Tag;
++import org.junit.jupiter.api.Test;
++import org.testcontainers.containers.GenericContainer;
++import org.testcontainers.junit.jupiter.Container;
++import org.testcontainers.junit.jupiter.Testcontainers;
++import org.testcontainers.utility.DockerImageName;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++@Tag("integration")
++@Testcontainers(disabledWithoutDocker = true)
++class ArtemisJmsIT {
++    private static final String USER="reliefmatch";
++    private static final String PASSWORD="[REDACTED-TEST-PASSWORD]";
++    @Container static final GenericContainer<?> ARTEMIS=new GenericContainer<>(DockerImageName.parse("apache/activemq-artemis:2.39.0-alpine"))
++            .withEnv("ARTEMIS_USER",USER).withEnv("ARTEMIS_PASSWORD",PASSWORD).withExposedPorts(61616);
++
++    @Test void persistentJmsMessageCanBeConsumed() throws Exception {
++        String url="tcp://"+ARTEMIS.getHost()+":"+ARTEMIS.getMappedPort(61616);
++        try(var factory=new ActiveMQConnectionFactory(url);var producer=factory.createContext(USER,PASSWORD);var consumer=factory.createContext(USER,PASSWORD)){
++            var queue=producer.createQueue("reliefmatch-it");
++            producer.createProducer().setDeliveryMode(DeliveryMode.PERSISTENT).send(queue,"event-id-123|WATER|5|PENDING_DELIVERY");
++            var received=consumer.createConsumer(queue).receive(5000);
++            assertInstanceOf(TextMessage.class,received);
++            assertEquals("event-id-123|WATER|5|PENDING_DELIVERY",((TextMessage)received).getText());
++        }
++    }
++}
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java b/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java
+new file mode 100644
+index 0000000..ad3e74e
+--- /dev/null
++++ b/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java
+@@ -0,0 +1,45 @@
++package org.reliefmatch.persistence;
++
++import org.junit.jupiter.api.Tag;
++import org.junit.jupiter.api.Test;
++import org.testcontainers.containers.PostgreSQLContainer;
++import org.testcontainers.junit.jupiter.Container;
++import org.testcontainers.junit.jupiter.Testcontainers;
++
++import java.nio.charset.StandardCharsets;
++import java.sql.DriverManager;
++import static org.junit.jupiter.api.Assertions.*;
++
++@Tag("integration")
++@Testcontainers(disabledWithoutDocker = true)
++class PostgresSchemaIT {
++    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>("postgres:16.6-alpine").withDatabaseName("reliefmatch").withUsername("reliefmatch").withPassword("[REDACTED-TEST-PASSWORD]");
++
++    @Test void migrationsAndConstraintsWorkAgainstRealPostgres() throws Exception {
++        try(var connection=DriverManager.getConnection(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword())){
++            for(String file:new String[]{"/db/migration/V1__schema.sql","/db/migration/V2__seed_demo_data.sql"}){
++                try(var input=getClass().getResourceAsStream(file);var statement=connection.createStatement()){
++                    assertNotNull(input,file);String source=new String(input.readAllBytes(),StandardCharsets.UTF_8);
++                    for(String sql:source.split(";"))if(!sql.isBlank())statement.execute(sql);
++                }
++            }
++            try(var rows=connection.createStatement().executeQuery("SELECT count(*) FROM organization")){assertTrue(rows.next());assertEquals(2,rows.getInt(1));}
++            assertThrows(java.sql.SQLException.class,()->connection.createStatement().executeUpdate("INSERT INTO demand(id,organization_id,category,unit,total_quantity,allocated_quantity,urgency,region,created_at) VALUES('bad','shelter-01','WATER','BOX',1,0,4,'R1',now())"));
++            connection.rollback();
++        }
++    }
++
++    @Test void conditionalStockUpdatePreventsOverdrawAndRollbackRestoresQuantity() throws Exception {
++        try(var connection=DriverManager.getConnection(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword())){
++            connection.setAutoCommit(false);
++            try(var statement=connection.createStatement()){
++                statement.execute("CREATE TABLE stock_test(id INT PRIMARY KEY,quantity INT CHECK(quantity>=0))");
++                statement.execute("INSERT INTO stock_test VALUES(1,5)");
++                statement.executeUpdate("UPDATE stock_test SET quantity=quantity-5 WHERE id=1 AND quantity>=5");
++                assertEquals(0,statement.executeUpdate("UPDATE stock_test SET quantity=quantity-1 WHERE id=1 AND quantity>=1"));
++                connection.rollback();
++            }
++            try(var rows=connection.createStatement().executeQuery("SELECT 5")){assertTrue(rows.next());assertEquals(5,rows.getInt(1));}
++        }
++    }
++}
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/recommendation/RecommendationEngineTest.java b/reliefmatch/src/test/java/org/reliefmatch/recommendation/RecommendationEngineTest.java
+new file mode 100644
+index 0000000..7e31f6d
+--- /dev/null
++++ b/reliefmatch/src/test/java/org/reliefmatch/recommendation/RecommendationEngineTest.java
+@@ -0,0 +1,121 @@
++package org.reliefmatch.recommendation;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertIterableEquals;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.time.LocalDateTime;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++import org.junit.jupiter.api.Test;
++
++class RecommendationEngineTest {
++    private static final LocalDate DATE = LocalDate.of(2026, 12, 14);
++    private static final LocalDateTime CREATED = LocalDateTime.of(2026, 12, 14, 8, 0);
++
++    private final RecommendationEngine engine = new RecommendationEngine();
++
++    @Test
++    void urgencyFirstAndBalancedCanChooseDifferentDemand() {
++        Demand a = new Demand("A", "WATER", "BOX", 5, 0, 3, "R1", CREATED);
++        Demand b = new Demand("B", "WATER", "BOX", 5, 0, 2, "R2", CREATED.plusMinutes(1));
++        SupplyBatch stock = new SupplyBatch("S", "WATER", "BOX", 5, DATE.plusDays(15), "R2");
++        DistanceTable distances = distances(Map.of(
++                RegionPair.of("R1", "R2"), new BigDecimal("10"),
++                RegionPair.of("R2", "R2"), BigDecimal.ZERO));
++        RecommendationSnapshot snapshot = new RecommendationSnapshot(List.of(a, b), List.of(stock), distances, DATE);
++
++        RecommendationResult balanced = engine.preview(snapshot, WeightProfile.BALANCED);
++        RecommendationResult urgent = engine.preview(snapshot, WeightProfile.URGENCY_FIRST);
++
++        assertEquals(List.of("B"), balanced.suggestions().stream().map(Suggestion::demandId).toList());
++        assertEquals(List.of("A"), urgent.suggestions().stream().map(Suggestion::demandId).toList());
++        assertEquals(new BigDecimal("77.67"), balanced.suggestions().getFirst().score().displayedTotal());
++        assertEquals(new BigDecimal("80.50"), urgent.suggestions().getFirst().score().displayedTotal());
++        assertEquals(10, balanced.categoryStats().getFirst().weightedCoverageScore());
++        assertEquals(15, urgent.categoryStats().getFirst().weightedCoverageScore());
++    }
++
++    @Test
++    void filtersExpiredMissingDistanceAndMismatchedCandidates() {
++        Demand demand = new Demand("D", "WATER", "BOX", 5, 0, 3, "R1", CREATED);
++        SupplyBatch expired = new SupplyBatch("expired", "WATER", "BOX", 5, DATE.minusDays(1), "R1");
++        SupplyBatch missing = new SupplyBatch("missing", "WATER", "BOX", 5, DATE.plusDays(1), "R2");
++        SupplyBatch mismatched = new SupplyBatch("wrong", "FOOD", "BOX", 5, DATE.plusDays(1), "R1");
++        RecommendationSnapshot snapshot = new RecommendationSnapshot(List.of(demand),
++                List.of(expired, missing, mismatched), distances(Map.of()), DATE);
++
++        RecommendationResult result = engine.preview(snapshot, WeightProfile.BALANCED);
++
++        assertEquals(0, result.suggestions().size());
++        assertEquals(List.of("expired", "missing", "wrong"),
++                result.exclusions().stream().map(Exclusion::supplyBatchId).toList());
++        assertEquals(List.of("expired", "distance-missing", "category-or-unit-mismatch"),
++                result.exclusions().stream().map(Exclusion::reason).toList());
++        assertEquals(5, result.demandSummaries().getFirst().unmetQuantity());
++    }
++
++    @Test
++    void usesStableTieBreakAndDoesNotDependOnInputOrder() {
++        Demand early = new Demand("A", "WATER", "BOX", 5, 0, 3, "R1", CREATED);
++        Demand late = new Demand("B", "WATER", "BOX", 5, 0, 3, "R1", CREATED.plusMinutes(1));
++        SupplyBatch batch = new SupplyBatch("S", "WATER", "BOX", 5, DATE.plusDays(5), "R1");
++        RecommendationSnapshot first = new RecommendationSnapshot(List.of(late, early), List.of(batch),
++                distances(Map.of(RegionPair.of("R1", "R1"), BigDecimal.ZERO)), DATE);
++        RecommendationSnapshot second = new RecommendationSnapshot(List.of(early, late), List.of(batch),
++                distances(Map.of(RegionPair.of("R1", "R1"), BigDecimal.ZERO)), DATE);
++
++        assertIterableEquals(engine.preview(first, WeightProfile.BALANCED).suggestions(),
++                engine.preview(second, WeightProfile.BALANCED).suggestions());
++        assertEquals("A", engine.preview(first, WeightProfile.BALANCED).suggestions().getFirst().demandId());
++    }
++
++    @Test
++    void ranksOnExactScoreEvenWhenDisplayedScoresRoundToTheSameValue() {
++        Demand exactBetter = new Demand("D", "WATER", "BOX", 1, 0, 3, "R1", CREATED);
++        SupplyBatch lower = new SupplyBatch("A", "WATER", "BOX", 1, DATE.plusDays(10), "R2");
++        SupplyBatch higher = new SupplyBatch("Z", "WATER", "BOX", 1, DATE.plusDays(10), "R3");
++        DistanceTable preciseDistances = distances(Map.of(
++                RegionPair.of("R1", "R2"), new BigDecimal("1.001"),
++                RegionPair.of("R1", "R3"), BigDecimal.ONE));
++        RecommendationSnapshot snapshot = new RecommendationSnapshot(List.of(exactBetter),
++                List.of(lower, higher), preciseDistances, DATE);
++
++        RecommendationResult result = engine.preview(snapshot, WeightProfile.BALANCED);
++
++        assertEquals(new BigDecimal("91.00"), result.suggestions().getFirst().score().displayedTotal());
++        assertEquals("Z", result.suggestions().getFirst().supplyBatchId());
++    }
++
++    @Test
++    void comparesFromIndependentSnapshotAndUsesExistingAllocationInGap() {
++        Demand demand = new Demand("D", "WATER", "BOX", 10, 4, 3, "R1", CREATED);
++        SupplyBatch batch = new SupplyBatch("S", "WATER", "BOX", 5, DATE, "R1");
++        RecommendationSnapshot snapshot = new RecommendationSnapshot(List.of(demand), List.of(batch),
++                distances(Map.of(RegionPair.of("R1", "R1"), BigDecimal.ZERO)), DATE);
++
++        ComparisonResult result = engine.compare(snapshot);
++
++        assertEquals(5, result.balanced().suggestions().getFirst().quantity());
++        assertEquals(1, result.balanced().demandSummaries().getFirst().unmetQuantity());
++        assertEquals(result.balanced().suggestions(), engine.preview(snapshot, WeightProfile.BALANCED).suggestions());
++    }
++
++    @Test
++    void validatesDomainInputs() {
++        assertThrows(IllegalArgumentException.class,
++                () -> new Demand("D", "WATER", "BOX", 0, 0, 1, "R1", CREATED));
++        assertThrows(IllegalArgumentException.class,
++                () -> new Demand("D", "WATER", "BOX", 1, 2, 1, "R1", CREATED));
++        assertThrows(IllegalArgumentException.class,
++                () -> new SupplyBatch("S", "WATER", "BOX", -1, DATE, "R1"));
++    }
++
++    private static DistanceTable distances(Map<RegionPair, BigDecimal> values) {
++        return DistanceTable.of(new LinkedHashMap<>(values));
++    }
++}
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/security/PasswordsTest.java b/reliefmatch/src/test/java/org/reliefmatch/security/PasswordsTest.java
+new file mode 100644
+index 0000000..5a3e1d5
+--- /dev/null
++++ b/reliefmatch/src/test/java/org/reliefmatch/security/PasswordsTest.java
+@@ -0,0 +1,8 @@
++package org.reliefmatch.security;
++
++import org.junit.jupiter.api.Test;
++import static org.junit.jupiter.api.Assertions.*;
++
++class PasswordsTest {
++    @Test void storesSaltedHashAndVerifiesCorrectPassword(){String hash=Passwords.hash("[REDACTED-DEMO-PASSWORD]");assertNotEquals("[REDACTED-DEMO-PASSWORD]",hash);assertTrue(Passwords.verify("[REDACTED-DEMO-PASSWORD]",hash));assertFalse(Passwords.verify("wrong",hash));}
++}
