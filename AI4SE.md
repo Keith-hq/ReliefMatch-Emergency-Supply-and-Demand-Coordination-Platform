@@ -248,3 +248,14 @@
 - **审查与验证**：新增 Outbox fencing 测试通过。按 `reliefmatch/scripts/verify.ps1` 完整运行，7 项单元测试和 6 项集成测试全部通过，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis JMS 1 项、Outbox 2 项和数据库结构 2 项。根目录 Actions 不覆盖 `reliefmatch/`，本次嵌套项目结果以本地日志为准。
 - **证据与提交**：实现提交为 `533c4b5b1f00f969f98f75c8cd5c799e56041760f51f3a205338c55172cae7a3`，变更快照见 [533c4b5.patch](docs/ai4se/commits/533c4b5.patch)。验证日志见 [lease-fencing-verify.log](docs/ai4se/evidence/2026-12-17-lease-fencing-verify.log)，评估与测试说明见 [慢发送者 fencing 验证记录](docs/ai4se/evidence/2026-12-17-lease-fencing.md)。推送后 [GitHub Actions 运行 50095201718](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50095201718) 的根项目验证和制品检查通过，演示服务器部署步骤失败。公开元数据未提供部署失败原因，本次 `reliefmatch/` 本地验证不受该步骤影响。
 - **待办**：团队评估是否需要 `DELIVERY_UNKNOWN`、人工核对与重放，或容器托管的租约续期。继续确认根目录应用和 `reliefmatch/` 的长期关系、正式 API/OpenAPI、Q09 和 Q10 信息。
+
+### 2026-12-18｜汇报整体进展与未覆盖范围
+
+- **阶段**：测试与评审、交付规划。
+- **目标**：黄奇要求汇报项目整体进展，并列出尚未实现的功能和未运行的测试。盘点两个独立 Maven WAR 项目，区分已实现且有证据、实现但未充分覆盖、设计待定和环境未覆盖事项。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、PowerShell、源码检索、Maven 报告和既有 GitHub Actions 元数据。
+- **AI 贡献与产出**：核对根项目 README、`reliefmatch/README.md`、API 源码、设计文档、问题清单、测试报告和 CI 配置。形成 [项目整体进展与未完成项](docs/ai4se/evidence/2026-12-18-project-progress.md)。确认 `reliefmatch/` 核心业务已实现并通过 7 项单元测试和 6 项集成测试，根目录 CI 不覆盖该子项目。
+- **团队决定及原因**：用户要求继续推进并获取整体状态。本次没有改变业务规则。正式 OpenAPI、两个应用长期关系、未知投递处理、人工重放、租约续期、Q09 和 Q10 仍待团队确认。
+- **审查与验证**：当前 `master` 与 `origin/master` 一致且工作区干净。最近 `reliefmatch/scripts/verify.ps1` 报告 7 项单元测试、6 项集成测试全部通过，零失败、零错误、零跳过。未重新运行测试，本次结果依据现有报告和已核对的源码、配置及 CI 元数据。
+- **证据与提交**：盘点报告见 [2026-12-18-project-progress.md](docs/ai4se/evidence/2026-12-18-project-progress.md)。本次记录提交待补充。
+- **待办**：确认正式 API/OpenAPI 和应用关系，补充 `reliefmatch/` 独立 CI，实施消息故障恢复、推荐边界、跨行不变量和稳定性专项测试。
