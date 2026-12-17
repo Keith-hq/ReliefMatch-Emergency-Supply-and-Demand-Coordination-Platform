@@ -24,4 +24,4 @@ fencing 只能阻止旧 worker 改写数据库，不能撤回已经发送给 JMS
 
 按 `reliefmatch/scripts/verify.ps1` 完整运行，7 项单元测试和 6 项集成测试全部通过，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis JMS 1 项、Outbox 2 项和数据库结构 2 项。完整日志见 [lease-fencing-verify.log](2026-12-17-lease-fencing-verify.log)。本次验证针对 `reliefmatch/`，根目录 GitHub Actions 不覆盖该子项目。
 
-团队其他成员尚未对本次代码和方案进行独立审核。后续需要团队确认是否引入未知投递状态、人工重放或容器托管的续租机制。
+实现提交为 `533c4b5b1f00f969f98f75c8cd5c799e56041760f51f3a205338c55172cae7a3`，变更快照见 [533c4b5.patch](../commits/533c4b5.patch)。团队其他成员尚未对本次代码和方案进行独立审核。后续需要团队确认是否引入未知投递状态、人工重放或容器托管的续租机制。
