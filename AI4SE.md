@@ -201,7 +201,7 @@
 ### 2026-12-15｜刘鸿铭前端与用户体验终版实现
 
 - **阶段**：实施与测试准备。
-- **目标**：按《三人任务分工.md》中刘鸿铭的职责，交付可交互、响应式的浏览器端终版，包括三种角色页面、表单、错误反馈、推荐解释、权重比较、统计展示和演示数据。
+- **目标**：按《三人任务分工.md》中刘鸿铭的职责，交付可交互、响应式的浏览器前端，包括三种角色页面、表单、错误反馈、推荐解释、权重比较、统计展示和演示数据。
 - **工具或模型**：Codex（GPT-6）。
 - **AI 贡献与产出**：新增 `src/main/webapp/index.html`、`src/main/webapp/app.css` 和 `src/main/webapp/app.js`；更新 `src/main/webapp/WEB-INF/web.xml` 将 `index.html` 设为欢迎页。实现深色应急协调控制台视觉系统、登录与会话入口、角色导航、Overview、Needs & requests、Inventory network、Smart recommendations、Allocations 和 Notifications 页面；实现推荐分项解释、Balanced/Urgency-first 切换、需求登记、库存登记、详情弹窗、分配状态展示、通知标记和移动端侧栏。
 - **团队决定及原因**：为保持前后端可并行开发，页面先调用现有 `/api/auth/login` 与 `/api/auth/logout`。业务接口尚未全部存在时，页面自动切换到本地演示数据并显式显示 Demo mode 提示，避免伪装成已持久化的服务端结果。
@@ -309,3 +309,13 @@
 - **审查与验证**：当前 `master` 与 `origin/master` 一致且工作区干净。最近 `reliefmatch/scripts/verify.ps1` 报告 7 项单元测试、6 项集成测试全部通过，零失败、零错误、零跳过。未重新运行测试，本次结果依据现有报告和已核对的源码、配置及 CI 元数据。
 - **证据与提交**：盘点报告见 [2026-12-18-project-progress.md](docs/ai4se/evidence/2026-12-18-project-progress.md)。本次记录提交为 `1976d8ebf6a6b322ff39d1773f591589a8e108694b0733d12fd85141d0139ad4`，已推送至 `origin/master`。
 - **待办**：确认正式 API/OpenAPI 和应用关系，补充 `reliefmatch/` 独立 CI，实施消息故障恢复、推荐边界、跨行不变量和稳定性专项测试。
+
+### 2026-12-18｜检查 PR #2 发布失败并衔接双语前端 API
+
+- **阶段**：实施、测试与评审、交付诊断。
+- **目标与交互**：刘鸿铭指出 PR #2 合并后的 GitHub Actions 部署步骤报 `ConnectionRefusedError`，并继续推进此前讨论的双语前端与 `reliefmatch` API 联调。
+- **AI 贡献与产出**：核对 Actions 运行 [50106234836](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50106234836/job/154491826359) 和 `.github/workflows/verify.yml`、`deploy/demo/delivery.py`。错误出现在 SSH 远程 relay 连接演示主机回环端口 `127.0.0.1:28764`，该端口当时没有接收服务监听。前序构建、集成验证、制品下载与 WAR 校验通过；失败发生在服务器交付步骤。
+- **实施改动**：在 `src/main/webapp/app.js` 将登录、需求、库存、推荐、分配和通知读取/写入接到 `/reliefmatch/api`，保存并恢复 Bearer 会话，映射服务端角色、字段和状态，处理会话过期和刷新失败；移除登录后的演示数据回退，使用实时数据展示总览统计；补齐双语接口状态文案、演示账号名和分配状态操作。为通知量补足单位时按后端既有类别与单位约定映射，没有改动后端 API。更新 `src/main/webapp/index.html`、`app.css` 和 `i18n.js`。针对接收进程未常驻的问题，新增 `deploy/demo/reliefmatch-receiver.service` 并在 `README.md` 记录安装、开机启用、端口和日志检查步骤。该服务单元尚未安装到演示主机。
+- **团队决定及范围**：用户要求沿用自己的双语前端并探讨前后端联调，随后明确要求推送。此次只推送 `integration/bilingual-reliefmatch-api` 分支，不创建新 PR 或合并到 `master`。部署失败的直接原因属于服务器运行状态，工作流没有启动远端接收服务的权限。当前 CI 只发布根项目 `ROOT.war`，不会构建或部署 `reliefmatch/` WAR；两个项目的数据表结构和数据源配置也不同，因此尚未证明其可在现有演示环境同源运行。
+- **审查与验证**：`node --check` 检查两个前端脚本通过；`node --test scripts/check-i18n.mjs` 的 3 项双语测试通过；使用 Python 3 执行 `python -m unittest discover -s deploy/demo -v` 的 4 项发布测试通过；`git diff --check` 通过。首次误用系统 Python 2.7 执行发布测试失败，随后用 Python 3 重跑通过。尝试构建 `reliefmatch/` 时发现本机仅有 Java 17 且未安装 Maven；该项目要求 Java 21，故 Java 编译与端到端联调未验证。工作区未运行容器集成，也未重跑 Actions。
+- **待办**：由演示主机运维恢复并持续运行 `delivery.py receive` 服务，确认回环端口 `28764` 已监听后再重跑失败任务。另需团队确认两套应用的发布和数据库隔离方案，再验证真实浏览器登录及业务写入。
