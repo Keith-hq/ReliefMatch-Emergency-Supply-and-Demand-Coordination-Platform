@@ -12,6 +12,7 @@ import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -27,7 +28,7 @@ class OutboxDispatcherIT {
         try (var connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              Statement statement = connection.createStatement()) {
-            statement.execute("CREATE TABLE outbox_event (event_id TEXT PRIMARY KEY, status TEXT NOT NULL, "
+            statement.execute("CREATE TEMP TABLE outbox_event (event_id TEXT PRIMARY KEY, status TEXT NOT NULL, "
                     + "attempt_count INTEGER NOT NULL, lease_owner TEXT, lease_until TIMESTAMPTZ)");
             statement.execute("INSERT INTO outbox_event VALUES "
                     + "('expired-final','SENDING',8,'worker-expired',now()-interval '1 second'),"
@@ -53,6 +54,38 @@ class OutboxDispatcherIT {
                 rows.next();
                 assertEquals("SENDING", rows.getString("status"));
             }
+        }
+    }
+
+    @Test
+    void staleOwnerCannotUpdateAfterLeaseExpiry() throws Exception {
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TEMP TABLE outbox_event (event_id TEXT PRIMARY KEY, status TEXT NOT NULL, "
+                    + "attempt_count INTEGER NOT NULL, lease_owner TEXT, lease_until TIMESTAMPTZ, next_attempt_at TIMESTAMPTZ NOT NULL)");
+            statement.execute("INSERT INTO outbox_event VALUES "
+                    + "('reclaimed','SENDING',3,'new-owner',now()+interval '1 minute',now()),"
+                    + "('expired','SENDING',3,'old-owner',now()-interval '1 second',now())");
+
+            assertEquals(0, OutboxDispatcher.markSent(connection, "reclaimed", "old-owner"));
+            assertEquals(0, OutboxDispatcher.markFailure(connection, "reclaimed", "old-owner", 3));
+            assertEquals(0, OutboxDispatcher.markSent(connection, "expired", "old-owner"));
+            assertEquals(0, OutboxDispatcher.markFailure(connection, "expired", "old-owner", 3));
+
+            try (ResultSet rows = statement.executeQuery(
+                    "SELECT event_id,status,lease_owner FROM outbox_event ORDER BY event_id")) {
+                assertTrue(rows.next());
+                assertEquals("expired", rows.getString("event_id"));
+                assertEquals("SENDING", rows.getString("status"));
+                assertEquals("old-owner", rows.getString("lease_owner"));
+                assertTrue(rows.next());
+                assertEquals("reclaimed", rows.getString("event_id"));
+                assertEquals("SENDING", rows.getString("status"));
+                assertEquals("new-owner", rows.getString("lease_owner"));
+            }
+
+            assertEquals(1, OutboxDispatcher.markSent(connection, "reclaimed", "new-owner"));
         }
     }
 }

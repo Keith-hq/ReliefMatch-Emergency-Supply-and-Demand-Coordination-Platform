@@ -43,26 +43,37 @@ public class OutboxDispatcher {
     private List<Event> claim(String owner)throws Exception{return database.transaction(c->{
         failExhaustedLeases(c);
         List<Event> claimed=new ArrayList<>();
-        try(var q=c.prepareStatement("SELECT event_id,payload,attempt_count FROM outbox_event WHERE ((status='PENDING' AND next_attempt_at<=now()) OR (status='SENDING' AND lease_until<now())) AND attempt_count<8 ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED");var rs=q.executeQuery()){
+        try(var q=c.prepareStatement("SELECT event_id,payload,attempt_count FROM outbox_event WHERE ((status='PENDING' AND next_attempt_at<=clock_timestamp()) OR (status='SENDING' AND lease_until<clock_timestamp())) AND attempt_count<8 ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED");var rs=q.executeQuery()){
             while(rs.next())claimed.add(new Event(rs.getString(1),rs.getString(2),rs.getInt(3)+1));
         }
-        try(var q=c.prepareStatement("UPDATE outbox_event SET status='SENDING',lease_owner=?,lease_until=now()+interval '30 seconds',attempt_count=attempt_count+1 WHERE event_id=?")){
+        try(var q=c.prepareStatement("UPDATE outbox_event SET status='SENDING',lease_owner=?,lease_until=clock_timestamp()+interval '30 seconds',attempt_count=attempt_count+1 WHERE event_id=?")){
             for(Event event:claimed){q.setString(1,owner);q.setString(2,event.id());q.addBatch();}q.executeBatch();
         }
         return claimed;
     });}
 
     static int failExhaustedLeases(Connection connection)throws SQLException{
-        try(var q=connection.prepareStatement("UPDATE outbox_event SET status='FAILED',lease_owner=NULL,lease_until=NULL WHERE status='SENDING' AND attempt_count>=8 AND (lease_until IS NULL OR lease_until<now())")){
+        try(var q=connection.prepareStatement("UPDATE outbox_event SET status='FAILED',lease_owner=NULL,lease_until=NULL WHERE status='SENDING' AND attempt_count>=8 AND (lease_until IS NULL OR lease_until<clock_timestamp())")){
             return q.executeUpdate();
         }
     }
 
-    private void markSent(String id,String owner){database.transaction(c->{try(var q=c.prepareStatement("UPDATE outbox_event SET status='SENT',lease_owner=NULL,lease_until=NULL WHERE event_id=? AND lease_owner=?")){q.setString(1,id);q.setString(2,owner);q.executeUpdate();}return null;});}
+    private void markSent(String id,String owner){database.transaction(c->{markSent(c,id,owner);return null;});}
+    static int markSent(Connection connection,String id,String owner)throws SQLException{
+        try(var q=connection.prepareStatement("UPDATE outbox_event SET status='SENT',lease_owner=NULL,lease_until=NULL WHERE event_id=? AND lease_owner=? AND lease_until>clock_timestamp()")){
+            q.setString(1,id);q.setString(2,owner);return q.executeUpdate();
+        }
+    }
     private void markFailure(Event event,String owner,Exception failure){
-        try{database.transaction(c->{int attempt=event.attempt();String status=attempt>=8?"FAILED":"PENDING";long delay=Math.min(300,1L<<Math.min(attempt,8));
-            try(var q=c.prepareStatement("UPDATE outbox_event SET status=?,next_attempt_at=now()+(? * interval '1 second'),lease_owner=NULL,lease_until=NULL WHERE event_id=? AND lease_owner=?")){q.setString(1,status);q.setLong(2,delay);q.setString(3,event.id());q.setString(4,owner);q.executeUpdate();}return null;});
+        try{database.transaction(c->{int attempt=event.attempt();
+            markFailure(c,event.id(),owner,attempt);return null;});
         }catch(Exception updateFailure){failure.addSuppressed(updateFailure);}LOG.log(Level.WARNING,"Outbox event send failed id="+event.id(),failure);
+    }
+    static int markFailure(Connection connection,String id,String owner,int attempt)throws SQLException{
+        String status=attempt>=8?"FAILED":"PENDING";long delay=Math.min(300,1L<<Math.min(attempt,8));
+        try(var q=connection.prepareStatement("UPDATE outbox_event SET status=?,next_attempt_at=clock_timestamp()+(? * interval '1 second'),lease_owner=NULL,lease_until=NULL WHERE event_id=? AND lease_owner=? AND lease_until>clock_timestamp()")){
+            q.setString(1,status);q.setLong(2,delay);q.setString(3,id);q.setString(4,owner);return q.executeUpdate();
+        }
     }
     private record Event(String id,String payload,int attempt){}
 }

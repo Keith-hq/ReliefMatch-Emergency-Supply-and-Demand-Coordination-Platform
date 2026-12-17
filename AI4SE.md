@@ -236,3 +236,15 @@
 - **验证与取舍**　单机预览期间出现持续的内存和磁盘等待，已有站点请求超时。停止该预览并保留数据卷后，原站点在服务器内恢复响应。[272 MiB 容器试验](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49475055328)在启动时终止。采用独立应用主机后，[标准配置复测](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49476285407)通过。公网验证覆盖证书、接口文档、四种账号的会话与访问权限。浏览器实测登录、查库存和退出。受限 SSH 入口拒绝了 PR 包，手动切换已验证的预览包后健康检查通过。失败回滚已通过模拟测试。
 - **证据与提交**　[5eced1b5d59327abc8b9dfe641e24058f85b11822c6f3dbbd13da269ba941fd6](docs/ai4se/commits/5eced1b.patch) 包含制品交付流程，[80c5e26fe9d977d1c5746f7ac13584b58711f630f5a44a51f57227873a8efcab](docs/ai4se/commits/80c5e26.patch) 包含发布来源校验和回滚测试。[GitHub Actions](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49477156066) 的 25 个 Java 测试、4 个发布测试、Compose 集成测试和 WAR 校验通过。
 - **团队决定与待办**　用户授权开放演示入口和自动发布。PR 由队友评审，首次 `master` 推送触发的完整发布与团队验收待验证。实验容器重建后需要恢复服务进程。
+
+### 2026-12-17｜评估慢发送者并补充 Outbox fencing
+
+- **阶段**：测试与评审、实施。
+- **目标**：黄奇要求评估慢发送者在租约过期后完成发送造成的状态差异，并继续完成后续工作。目标是确认当前 owner fencing 是否有效，处理租约过期窗口，并验证不会由旧 worker 迟到写回覆盖新状态。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、Docker Desktop、Docker Engine 29.9.3、PostgreSQL Testcontainers 和 GitHub Actions。
+- **关键交互**：代码复核确认 `lease_owner` 的 UUID 已是数据库 fencing token，但原有完成更新只校验 owner，租约过期后到重新认领前仍存在迟到写回窗口。评估了租约续期、lease generation 和有效租约条件。决定先在 `markSent`、`markFailure` 中同时校验 owner 与 `lease_until > clock_timestamp()`，并将认领和终态回收的时间比较改为数据库实时时钟。未在 EJB 中创建自建心跳线程，因为同步 JMS 发送期间无法安全续租，续租也不能消除 JMS 与数据库之间的崩溃窗口。
+- **AI 贡献与产出**：保留现有 UUID owner fencing，补充有效租约 fencing 条件和 package-private SQL helper。新增集成测试，模拟旧 owner、被重新认领的记录和已过期记录。更新慢发送者状态差异、至少一次投递、消费者幂等、租约续期取舍和后续未知投递状态决策的证据记录。
+- **团队决定及原因**：用户已授权继续推进实现和验证。本次没有新增业务状态或租约续期机制，避免在未确认 API、界面和运维流程前扩大业务范围。独立代码审查认为现有 owner token 可作为 fencing，重复 JMS 仍可能发生，通知唯一约束可以吸收重复写入。团队其他成员尚未提供独立评审结论。
+- **审查与验证**：新增 Outbox fencing 测试通过。按 `reliefmatch/scripts/verify.ps1` 完整运行，7 项单元测试和 6 项集成测试全部通过，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis JMS 1 项、Outbox 2 项和数据库结构 2 项。根目录 Actions 不覆盖 `reliefmatch/`，本次嵌套项目结果以本地日志为准。
+- **证据与提交**：验证日志见 [lease-fencing-verify.log](docs/ai4se/evidence/2026-12-17-lease-fencing-verify.log)，评估与测试说明见 [慢发送者 fencing 验证记录](docs/ai4se/evidence/2026-12-17-lease-fencing.md)。实现提交和变更快照待补充。
+- **待办**：团队评估是否需要 `DELIVERY_UNKNOWN`、人工核对与重放，或容器托管的租约续期。继续确认根目录应用和 `reliefmatch/` 的长期关系、正式 API/OpenAPI、Q09 和 Q10 信息。
