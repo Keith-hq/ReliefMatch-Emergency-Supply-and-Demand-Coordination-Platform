@@ -4,9 +4,9 @@ package org.reliefmatch.recommendation;
 public record CategoryStats(
         String category,
         String unit,
-        int suggestedQuantity,
-        int unmetQuantity,
-        int weightedCoverageScore) {
+        long suggestedQuantity,
+        long unmetQuantity,
+        long weightedCoverageScore) {
     public CategoryStats {
         if (category == null || category.isBlank() || unit == null || unit.isBlank()) {
             throw new IllegalArgumentException("category and unit must not be blank");

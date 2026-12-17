@@ -310,6 +310,29 @@
 - **证据与提交**：盘点报告见 [2026-12-18-project-progress.md](docs/ai4se/evidence/2026-12-18-project-progress.md)。本次记录提交为 `1976d8ebf6a6b322ff39d1773f591589a8e108694b0733d12fd85141d0139ad4`，已推送至 `origin/master`。
 - **待办**：确认正式 API/OpenAPI 和应用关系，补充 `reliefmatch/` 独立 CI，实施消息故障恢复、推荐边界、跨行不变量和稳定性专项测试。
 
+### 2026-12-18｜补齐正式契约、故障恢复与专项边界测试
+
+- **阶段**：实施、测试与评审、交付准备。
+- **目标**：黄奇要求补齐正式契约、故障恢复配套和专项边界测试。工作范围限定为当前 `reliefmatch/` 实现，保留尚未确认的分页、未知投递状态和租约续期决策。
+- **工具或模型**：Codex；具体模型标识未核实。使用 Git、Maven、PowerShell、Docker Desktop 4.99.0、Docker Engine 29.9.3、PostgreSQL Testcontainers 和 Artemis Testcontainers。
+- **关键交互**：代码审查确认现有 API 资源和 record 响应结构后，生成 OpenAPI 3.0.3 文件。恢复方案采用失败事件查询和显式确认的单事件重放脚本，不新增业务状态。边界审查发现推荐汇总使用 `int` 可能溢出，改为 `long`。Artemis 回滚测试首次使用匿名事务上下文并被 broker 拒绝，随后改为认证事务上下文并通过。Docker BuildKit helper 镜像因本机 HTTPS 连接失败，验证脚本增加可选 `-DockerBuildKit 0` 参数后用 classic builder 完整通过。
+- **AI 贡献与产出**：新增 [`reliefmatch/openapi.yaml`](reliefmatch/openapi.yaml)、[消息恢复运行手册](docs/第二阶段消息恢复运行手册.md)、`outbox-recovery.ps1`、统一 WebApplicationException 错误映射、OpenAPI 契约存在性测试、JMS 回滚重投测试、Outbox 失败事件重放测试和推荐边界测试。更新 API、推荐、消息和交接文档。
+- **团队决定及原因**：用户授权继续实施和验证。本次不引入死信、`DELIVERY_UNKNOWN`、自动租约续期或批量重放，避免在未确认业务状态和运维流程前扩大接口与数据库范围。人工重放要求事件标识和 `-Acknowledge`，并保留通知唯一键幂等。
+- **审查与验证**：`mvn -B clean test` 通过 12 项单元测试。`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 完整通过 12 项单元测试和 8 项集成测试，零失败、零错误、零跳过。集成项包括 API 端到端 1 项、Artemis JMS 2 项、Outbox 3 项和 PostgreSQL 2 项。另在 Compose 中执行 `outbox-recovery.ps1 -ListFailed` 查询成功。首次 BuildKit 构建失败的原因是 Docker Desktop 无法连接 Docker Hub helper 镜像，classic builder 重试成功。
+- **证据与提交**：详细记录见 [契约与恢复验证记录](docs/ai4se/evidence/2026-12-18-contract-recovery-boundary.md) 和 [完整验证日志](docs/ai4se/evidence/2026-12-18-contract-recovery-boundary-verify.log)。实现提交为 `d412e20fa1d490ad94b87b274e095533b59be3bcefa5f08971cec47cd8a5f3b4`，变更快照见 [d412e20.patch](docs/ai4se/commits/d412e20.patch)。
+- **待办**：团队确认正式契约的分页、过滤和版本策略，决定死信、未知投递、人工重放和租约续期方案。继续补充真实跨资源崩溃时序、压力和长时间稳定性测试，并建立 `reliefmatch/` 独立 CI。
+
+### 2026-12-18｜澄清应用目录与前端分工
+
+- **阶段**：项目交接与职责核对。
+- **目标**：黄奇询问仓库为何看起来有两套前端，并指出自己不负责前端实现。
+- **工具或模型**：Codex；具体模型标识未核实。检查当前 Git 树、提交历史、项目 README、第二阶段交接文档及三人分工表。
+- **AI 贡献与产出**：确认仓库保留根目录第一阶段 WAR 和 `reliefmatch/` 第二阶段 WAR。初次检查本地 `master` 时，根项目只有 `WEB-INF/web.xml`；本轮工作期间远端 `master` 合入 PR #2 `79235ed` 后，根项目加入双语控制台页面。当前两个 WAR 各自包含浏览器界面。已修改第二阶段交接文档，明确刘鸿铭主责页面与交互，黄奇负责后端算法和接口并参与评审、联调。
+- **团队决定及原因**：三人分工表既有职责为刘鸿铭主责前端、黄奇评审。两个 WAR 项目的长期整合仍未有团队决定，本次没有新增前端实现任务。
+- **审查与验证**：通过 `git ls-tree`、提交历史和分工文档进行只读核对。未修改或验证前端代码，也未运行构建或测试。
+- **证据与提交**：职责依据见 [三人任务分工](三人任务分工.md)，项目布局说明见 [第二阶段设计与交接](docs/第二阶段设计与交接.md)。本次交接文字修订随本 AI4SE 记录提交。
+- **待办**：由团队决定根项目和 `reliefmatch/` 两个应用是否合并或保留为独立项目。
+
 ### 2026-12-18｜检查 PR #2 发布失败并衔接双语前端 API
 
 - **阶段**：实施、测试与评审、交付诊断。

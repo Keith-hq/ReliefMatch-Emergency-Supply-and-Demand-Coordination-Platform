@@ -1,3 +1,7 @@
+param(
+    [ValidateSet('0', '1')]
+    [string] $DockerBuildKit
+)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $mavenCandidates = @(
@@ -7,8 +11,10 @@ $mavenCandidates = @(
 if (-not $mavenCandidates) { throw 'Maven 3.9.9 or later is required.' }
 $maven = $mavenCandidates | Select-Object -First 1
 $previousDockerHost = $env:DOCKER_HOST
+$previousDockerBuildKit = $env:DOCKER_BUILDKIT
 Push-Location $projectRoot
 try {
+    if ($DockerBuildKit) { $env:DOCKER_BUILDKIT = $DockerBuildKit }
     & $maven -B clean verify
     if ($LASTEXITCODE -ne 0) { throw 'Maven build or unit tests failed.' }
     docker compose up -d --build --wait
@@ -39,5 +45,7 @@ finally {
     docker compose down --remove-orphans
     if ($null -eq $previousDockerHost) { Remove-Item Env:DOCKER_HOST -ErrorAction SilentlyContinue }
     else { $env:DOCKER_HOST = $previousDockerHost }
+    if ($null -eq $previousDockerBuildKit) { Remove-Item Env:DOCKER_BUILDKIT -ErrorAction SilentlyContinue }
+    else { $env:DOCKER_BUILDKIT = $previousDockerBuildKit }
     Pop-Location
 }
