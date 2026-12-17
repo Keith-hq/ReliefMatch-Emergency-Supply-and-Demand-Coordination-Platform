@@ -188,6 +188,56 @@
 - **证据与提交**：Testcontainers 修复提交为 `77aaef3`，脱敏变更见 [77aaef3.patch](docs/ai4se/commits/77aaef3.patch)。合并提交为 `d30488be7d7e696cda61cee5300a8b9d565a5918390af22ec8e18a8dc29e556b`，相对合并前本地分支的变更见 [d30488b.patch](docs/ai4se/commits/d30488b.patch)。诊断摘要见 [2026-12-16 Testcontainers 兼容性记录](docs/ai4se/evidence/2026-12-16-testcontainers-compatibility.md)。集成验证日志见 [首次重跑](docs/ai4se/evidence/2026-12-16-integration-rerun.log)、[Windows 命令适配重跑](docs/ai4se/evidence/2026-12-16-integration-windows-rerun.log)、[LF 修正后通过的重跑](docs/ai4se/evidence/2026-12-16-integration-lf-rerun.log) 和 [干净目录 WAR 导出重跑](docs/ai4se/evidence/2026-12-16-integration-export-clean-rerun.log)。验证摘要见 [合并验证记录](docs/ai4se/evidence/2026-12-16-merge-verification.md)。初次推送触发的 [GitHub Actions 运行](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49742515679)失败；修复后提交 `38b3d2c` 的 [Actions 运行](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/49746278813)全流程通过。
 - **待办**：后续由团队继续审查实现并完成正式接口契约和 OpenAPI 文档。
 
+
+### 2026-12-15｜项目定位与个人分工说明
+
+- **阶段**：需求分析与规划。
+- **目标与交互**：刘鸿铭提供 GitHub 仓库，要求将本次项目内容放在 `D:\CodexData\Java项目`，并先说明项目用途与本人负责的部分。Codex（GPT-6）克隆仓库并阅读项目指导方案、三人任务分工、README 和平台接口说明，依据现有文档概括项目和职责。
+- **产出与验证**：本地仓库及本条记录；通过阅读现有文件核对分工与已列出的接口，未运行应用或测试。项目当前实现情况仅依据仓库文件判断。
+- **团队决定**：用户要求先了解项目，未确认新的分工或实施方案；现有分工仍待团队确认。
+- **证据与提交**：见 [项目指导方案.md](项目指导方案.md)、[三人任务分工.md](三人任务分工.md)、[README.md](README.md)；本次记录尚未提交。
+- **待办**：由用户确认后续具体工作范围，团队审查接口及页面需求。
+
+### 2026-12-15｜刘鸿铭前端与用户体验终版实现
+
+- **阶段**：实施与测试准备。
+- **目标**：按《三人任务分工.md》中刘鸿铭的职责，交付可交互、响应式的浏览器端终版，包括三种角色页面、表单、错误反馈、推荐解释、权重比较、统计展示和演示数据。
+- **工具或模型**：Codex（GPT-6）。
+- **AI 贡献与产出**：新增 `src/main/webapp/index.html`、`src/main/webapp/app.css` 和 `src/main/webapp/app.js`；更新 `src/main/webapp/WEB-INF/web.xml` 将 `index.html` 设为欢迎页。实现深色应急协调控制台视觉系统、登录与会话入口、角色导航、Overview、Needs & requests、Inventory network、Smart recommendations、Allocations 和 Notifications 页面；实现推荐分项解释、Balanced/Urgency-first 切换、需求登记、库存登记、详情弹窗、分配状态展示、通知标记和移动端侧栏。
+- **团队决定及原因**：为保持前后端可并行开发，页面先调用现有 `/api/auth/login` 与 `/api/auth/logout`。业务接口尚未全部存在时，页面自动切换到本地演示数据并显式显示 Demo mode 提示，避免伪装成已持久化的服务端结果。
+- **审查与验证**：`node --check src/main/webapp/app.js` 通过；`git diff --check` 未发现空白错误；静态核对确认 HTML 引用了 `app.css` 与 `app.js`。当前环境未找到 Maven 命令，WAR 构建尚未执行，浏览器截图复核待应用服务器或可用静态服务器环境提供后完成。
+- **证据与提交**：文件路径见上述产出；本条记录尚未提交。
+- **待办**：与黄奇确认需求、推荐和分配接口的最终字段后移除对应 Demo fallback，并补做 WildFly 部署和真实接口联调。
+
+### 2026-12-16｜修复语言切换按钮
+
+- **目标与交互**　用户在本地演示中发现「中文」按钮点击无反应，要求协助排查。Codex（GPT-6）确认设置页生成了语言按钮，页面却没有监听其点击事件。
+- **实施**　在 [app.js](src/main/webapp/app.js) 中接上英语和中文的点击处理，保存语言偏好，更新登录页、工作台导航和标签页标题，并标记当前选中项。
+- **验证与取舍**　在本地浏览器依次切换中文、英文、中文，确认设置页、选中状态和侧栏实时更新，刷新后中文登录页正常显示。此次验证使用演示数据，未验证线上部署。全站翻译仍有待补齐的日期、弹窗和动态业务文案。
+- **证据与提交**　正式复核待团队确认，改动留在本地工作区。
+
+### 2026-12-16｜补齐界面中英文文案
+
+- **目标与交互**　用户指出切换中文后仍有英文残留。Codex（GPT-6）核对了页面、弹窗、表单和动态数据的渲染路径。
+- **实施**　将依赖英文片段的翻译方式换成 [双语词条](src/main/webapp/i18n.js)，日期与相对时间采用对应地区格式，地区和单位的业务代码保留原值。新增 [词条检查](scripts/check-i18n.mjs)，并将检查加入项目验证流程。
+- **验证**　在本地演示浏览器核对三种角色、语言切换和刷新保留，检查需求与库存表单校验和登记、权重方案、分配详情、通知已读状态。验证采用演示数据，未验证线上部署。
+- **证据与提交**　双语词条与检查脚本见上，改动留在当前工作区，团队复核待确认。
+
+### 2026-12-16｜精简界面文案和布局
+
+- **目标**　用户要求移除标语、提示文字和次要标签，借助布局表达操作和层级，同时照顾用户、开发者和智能体使用体验。由 Codex（GPT-6）实施。
+- **改动**　登录收为单卡，工作台每页使用一个主标题，演示状态改为简短徽标。推荐页将评分方案、分项权重和确认操作放入同一区域。语言和评分方案使用原生单选组，详情使用原生对话框，表单错误关联到具体字段。界面保留双语和操作结果。
+- **验证**　本地浏览器复测登录校验、需求和库存登记、评分切换、分配确认、Esc 关闭详情，以及中英切换。390 像素宽度下复测移动导航和推荐页布局。前端语法、双语词条检查和 Git 空白检查通过。
+- **范围**　验证使用本地演示数据。未改动 Java 后端，未部署线上，改动留在工作区供复核。
+
+
+### 2026-12-16｜前端代码交付至 GitHub
+
+- **阶段**　交付与验证。
+- **目标与交互**　用户要求将项目代码推送到 GitHub 仓库。Codex（GPT-6）核对了远端和待提交改动，选用 `frontend/bilingual-console` 交付分支，保留主分支和线上演示站现状。
+- **产出与验证**　分支包含交互式工作台（基线实现提交 `a8ae48d`）、中英切换、精简布局及词条检查。此次交付前，两个前端脚本的语法检查、三项双语测试、四项发布逻辑测试均通过。完整容器集成与远端持续集成未在本次本地检查中运行。
+- **证据与待办**　验证入口见 [双语测试](scripts/check-i18n.mjs)、[发布测试](deploy/demo/test_delivery.py) 与 [工作流](.github/workflows/verify.yml)。本条随界面改动一并提交。团队复核及上线待确认。
+
 ### 2026-12-17｜复核业务可靠性并修复 Outbox 租约终态
 
 - **阶段**：测试与评审、实施。
