@@ -13,8 +13,7 @@ import jakarta.jms.Queue;
 import jakarta.inject.Inject;
 import org.reliefmatch.persistence.Database;
 import java.sql.Connection;
-import java.sql.Timestamp;
-import java.time.Instant;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -42,6 +41,7 @@ public class OutboxDispatcher {
     }
 
     private List<Event> claim(String owner)throws Exception{return database.transaction(c->{
+        failExhaustedLeases(c);
         List<Event> claimed=new ArrayList<>();
         try(var q=c.prepareStatement("SELECT event_id,payload,attempt_count FROM outbox_event WHERE ((status='PENDING' AND next_attempt_at<=now()) OR (status='SENDING' AND lease_until<now())) AND attempt_count<8 ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED");var rs=q.executeQuery()){
             while(rs.next())claimed.add(new Event(rs.getString(1),rs.getString(2),rs.getInt(3)+1));
@@ -51,6 +51,13 @@ public class OutboxDispatcher {
         }
         return claimed;
     });}
+
+    static int failExhaustedLeases(Connection connection)throws SQLException{
+        try(var q=connection.prepareStatement("UPDATE outbox_event SET status='FAILED',lease_owner=NULL,lease_until=NULL WHERE status='SENDING' AND attempt_count>=8 AND (lease_until IS NULL OR lease_until<now())")){
+            return q.executeUpdate();
+        }
+    }
+
     private void markSent(String id,String owner){database.transaction(c->{try(var q=c.prepareStatement("UPDATE outbox_event SET status='SENT',lease_owner=NULL,lease_until=NULL WHERE event_id=? AND lease_owner=?")){q.setString(1,id);q.setString(2,owner);q.executeUpdate();}return null;});}
     private void markFailure(Event event,String owner,Exception failure){
         try{database.transaction(c->{int attempt=event.attempt();String status=attempt>=8?"FAILED":"PENDING";long delay=Math.min(300,1L<<Math.min(attempt,8));
