@@ -257,5 +257,5 @@
 - **AI 贡献与产出**：核对根项目 README、`reliefmatch/README.md`、API 源码、设计文档、问题清单、测试报告和 CI 配置。形成 [项目整体进展与未完成项](docs/ai4se/evidence/2026-12-18-project-progress.md)。确认 `reliefmatch/` 核心业务已实现并通过 7 项单元测试和 6 项集成测试，根目录 CI 不覆盖该子项目。
 - **团队决定及原因**：用户要求继续推进并获取整体状态。本次没有改变业务规则。正式 OpenAPI、两个应用长期关系、未知投递处理、人工重放、租约续期、Q09 和 Q10 仍待团队确认。
 - **审查与验证**：当前 `master` 与 `origin/master` 一致且工作区干净。最近 `reliefmatch/scripts/verify.ps1` 报告 7 项单元测试、6 项集成测试全部通过，零失败、零错误、零跳过。未重新运行测试，本次结果依据现有报告和已核对的源码、配置及 CI 元数据。
-- **证据与提交**：盘点报告见 [2026-12-18-project-progress.md](docs/ai4se/evidence/2026-12-18-project-progress.md)。本次记录提交待补充。
+- **证据与提交**：盘点报告见 [2026-12-18-project-progress.md](docs/ai4se/evidence/2026-12-18-project-progress.md)。本次记录提交为 `1976d8ebf6a6b322ff39d1773f591589a8e108694b0733d12fd85141d0139ad4`，已推送至 `origin/master`。
 - **待办**：确认正式 API/OpenAPI 和应用关系，补充 `reliefmatch/` 独立 CI，实施消息故障恢复、推荐边界、跨行不变量和稳定性专项测试。
