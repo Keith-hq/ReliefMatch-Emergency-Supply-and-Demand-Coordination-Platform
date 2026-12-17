@@ -47,7 +47,9 @@ Errors use `{ "code", "message", "requestId" }`. The request ID is per HTTP requ
 
 Run `mvn test` for unit tests. This compiles the application and runs the pure recommendation and password tests. Start Docker Desktop and run `./scripts/verify.ps1` in PowerShell for the complete verification workflow. It runs Maven unit tests, starts PostgreSQL and WildFly, runs PostgreSQL schema and constraint tests, JMS container tests, and API end-to-end tests for permissions, recommendation, idempotency, concurrent stock protection, state changes, cancellation, and notification delivery. Integration tests are in `src/test/java` and are tagged `integration`.
 
-Integration results require a working Docker daemon and are not inferred from a successful compile or unit test run. Testcontainers uses isolated disposable PostgreSQL and Artemis containers. End-to-end tests target the Compose application and use unique data per run.
+Integration results require a working Docker daemon and are not inferred from a successful compile or unit test run. Testcontainers uses isolated disposable PostgreSQL and Artemis containers. End-to-end tests target the Compose application and use unique data per run. If Docker Desktop cannot pull the BuildKit helper image, run `./scripts/verify.ps1 -DockerBuildKit 0` in PowerShell to use the Docker classic builder for the local image build.
+
+For a controlled failed-event review, run `scripts/outbox-recovery.ps1 -ListFailed` from this directory. After checking the allocation and notification state, replay one event with `scripts/outbox-recovery.ps1 -EventId <event-id> -Acknowledge`. The script preserves the event ID and notification idempotency key. See the [message recovery runbook](../docs/第二阶段消息恢复运行手册.md).
 
 ## Stop services
 

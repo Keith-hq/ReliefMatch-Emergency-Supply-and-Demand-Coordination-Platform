@@ -88,4 +88,35 @@ class OutboxDispatcherIT {
             assertEquals(1, OutboxDispatcher.markSent(connection, "reclaimed", "new-owner"));
         }
     }
+
+    @Test
+    void failedEventCanBeExplicitlyRequeuedByRecoverySql() throws Exception {
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TEMP TABLE outbox_event (event_id TEXT PRIMARY KEY, status TEXT NOT NULL, "
+                    + "attempt_count INTEGER NOT NULL, next_attempt_at TIMESTAMPTZ NOT NULL, lease_owner TEXT, lease_until TIMESTAMPTZ)");
+            statement.execute("INSERT INTO outbox_event VALUES "
+                    + "('failed-replay','FAILED',8,now()-interval '1 minute',NULL,NULL)");
+
+            try (var query = connection.prepareStatement("WITH updated AS ("
+                    + "UPDATE outbox_event SET status='PENDING',attempt_count=0,next_attempt_at=clock_timestamp(),"
+                    + "lease_owner=NULL,lease_until=NULL WHERE event_id=? AND status='FAILED' RETURNING event_id) "
+                    + "SELECT COALESCE((SELECT event_id FROM updated),'NOT_FOUND_OR_NOT_FAILED')")) {
+                query.setString(1, "failed-replay");
+                try (ResultSet rows = query.executeQuery()) {
+                    assertTrue(rows.next());
+                    assertEquals("failed-replay", rows.getString(1));
+                }
+            }
+            try (ResultSet rows = statement.executeQuery(
+                    "SELECT status,attempt_count,lease_owner,lease_until FROM outbox_event WHERE event_id='failed-replay'")) {
+                assertTrue(rows.next());
+                assertEquals("PENDING", rows.getString("status"));
+                assertEquals(0, rows.getInt("attempt_count"));
+                assertNull(rows.getString("lease_owner"));
+                assertNull(rows.getTimestamp("lease_until"));
+            }
+        }
+    }
 }

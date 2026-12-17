@@ -123,13 +123,13 @@ public final class RecommendationEngine {
     }
 
     private static List<CategoryStats> buildStats(List<Demand> demands, List<DemandSummary> summaries) {
-        Map<Key, int[]> grouped = new HashMap<>();
+        Map<Key, long[]> grouped = new HashMap<>();
         for (DemandSummary summary : summaries) {
             Key key = new Key(summary.category(), summary.unit());
-            int[] values = grouped.computeIfAbsent(key, ignored -> new int[3]);
-            values[0] = Math.addExact(values[0], summary.suggestedQuantity());
-            values[1] = Math.addExact(values[1], summary.unmetQuantity());
-            values[2] = Math.addExact(values[2], Math.multiplyExact(summary.suggestedQuantity(), summary.urgency()));
+            long[] values = grouped.computeIfAbsent(key, ignored -> new long[3]);
+            values[0] = Math.addExact(values[0], (long) summary.suggestedQuantity());
+            values[1] = Math.addExact(values[1], (long) summary.unmetQuantity());
+            values[2] = Math.addExact(values[2], Math.multiplyExact((long) summary.suggestedQuantity(), summary.urgency()));
         }
         return grouped.entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .map(entry -> new CategoryStats(entry.getKey().category, entry.getKey().unit,

@@ -18,7 +18,7 @@ public record RecommendationResult(
         exclusions = List.copyOf(exclusions);
     }
 
-    public int totalSuggestedQuantity() {
-        return suggestions.stream().map(Suggestion::quantity).reduce(0, Math::addExact);
+    public long totalSuggestedQuantity() {
+        return suggestions.stream().mapToLong(Suggestion::quantity).reduce(0L, Math::addExact);
     }
 }

@@ -3,6 +3,7 @@ package org.reliefmatch.recommendation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -113,6 +114,69 @@ class RecommendationEngineTest {
                 () -> new Demand("D", "WATER", "BOX", 1, 2, 1, "R1", CREATED));
         assertThrows(IllegalArgumentException.class,
                 () -> new SupplyBatch("S", "WATER", "BOX", -1, DATE, "R1"));
+    }
+
+    @Test
+    void appliesExpiryScoreCutoffAtFiftyDays() {
+        Demand demand = new Demand("D", "WATER", "BOX", 4, 0, 3, "R1", CREATED);
+        List<SupplyBatch> batches = List.of(
+                new SupplyBatch("D0", "WATER", "BOX", 1, DATE, "R1"),
+                new SupplyBatch("D49", "WATER", "BOX", 1, DATE.plusDays(49), "R1"),
+                new SupplyBatch("D50", "WATER", "BOX", 1, DATE.plusDays(50), "R1"),
+                new SupplyBatch("D51", "WATER", "BOX", 1, DATE.plusDays(51), "R1"));
+        RecommendationResult result = engine.preview(new RecommendationSnapshot(List.of(demand), batches,
+                distances(Map.of(RegionPair.of("R1", "R1"), BigDecimal.ZERO)), DATE), WeightProfile.BALANCED);
+
+        assertEquals(List.of("D0", "D49", "D50", "D51"),
+                result.suggestions().stream().map(Suggestion::supplyBatchId).toList());
+        assertEquals(List.of(new BigDecimal("100"), new BigDecimal("2"), BigDecimal.ZERO, BigDecimal.ZERO),
+                result.suggestions().stream().map(suggestion -> suggestion.score().expiry()).toList());
+    }
+
+    @Test
+    void clampsDistanceScoreAtTenAndBelowZero() {
+        Demand demand = new Demand("D", "WATER", "BOX", 3, 0, 3, "R1", CREATED);
+        List<SupplyBatch> batches = List.of(
+                new SupplyBatch("D0", "WATER", "BOX", 1, DATE, "R0"),
+                new SupplyBatch("D10", "WATER", "BOX", 1, DATE, "R10"),
+                new SupplyBatch("D11", "WATER", "BOX", 1, DATE, "R11"));
+        RecommendationResult result = engine.preview(new RecommendationSnapshot(List.of(demand), batches,
+                distances(Map.of(RegionPair.of("R1", "R0"), BigDecimal.ZERO,
+                        RegionPair.of("R1", "R10"), BigDecimal.TEN,
+                        RegionPair.of("R1", "R11"), new BigDecimal("11"))), DATE), WeightProfile.BALANCED);
+
+        assertEquals(List.of(new BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ZERO),
+                result.suggestions().stream().map(suggestion -> suggestion.score().distance()).toList());
+    }
+
+    @Test
+    void preservesLongCoverageTotalsForLargeIntegerQuantities() {
+        Demand first = new Demand("A", "WATER", "BOX", Integer.MAX_VALUE, 0, 3, "R1", CREATED);
+        Demand second = new Demand("B", "WATER", "BOX", Integer.MAX_VALUE, 0, 3, "R1", CREATED.plusMinutes(1));
+        SupplyBatch firstBatch = new SupplyBatch("A", "WATER", "BOX", Integer.MAX_VALUE, DATE, "R1");
+        SupplyBatch secondBatch = new SupplyBatch("B", "WATER", "BOX", Integer.MAX_VALUE, DATE, "R1");
+
+        RecommendationResult result = engine.preview(new RecommendationSnapshot(List.of(first, second),
+                List.of(firstBatch, secondBatch), distances(Map.of(RegionPair.of("R1", "R1"), BigDecimal.ZERO)), DATE),
+                WeightProfile.BALANCED);
+
+        long expected = 2L * Integer.MAX_VALUE;
+        assertEquals(expected, result.totalSuggestedQuantity());
+        assertEquals(expected * 3, result.categoryStats().getFirst().weightedCoverageScore());
+        assertTrue(result.demandSummaries().stream().allMatch(summary -> summary.unmetQuantity() == 0));
+    }
+
+    @Test
+    void rejectsDuplicateSnapshotIdentifiersAndConflictingSymmetricDistances() {
+        Demand first = new Demand("D", "WATER", "BOX", 1, 0, 1, "R1", CREATED);
+        Demand duplicate = new Demand("D", "WATER", "BOX", 1, 0, 1, "R2", CREATED);
+        SupplyBatch batch = new SupplyBatch("S", "WATER", "BOX", 1, DATE, "R1");
+        assertThrows(IllegalArgumentException.class,
+                () -> new RecommendationSnapshot(List.of(first, duplicate), List.of(batch),
+                        distances(Map.of()), DATE));
+        assertThrows(IllegalArgumentException.class,
+                () -> distances(Map.of(new RegionPair("R1", "R2"), BigDecimal.ONE,
+                        new RegionPair("R2", "R1"), BigDecimal.TWO)));
     }
 
     private static DistanceTable distances(Map<RegionPair, BigDecimal> values) {
