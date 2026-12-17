@@ -88,6 +88,16 @@ The demo serves Swagger UI at `/docs/` and the API on the same HTTPS origin. Ask
 
 GitHub Actions builds the image, runs the integration suite, recreates the containers and exports the tested `ROOT.war`. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, the repository variable `RELIEFMATCH_DEPLOY_ENABLED=true` enables the SSH delivery step. The gateway uses the dedicated key and pinned host entry in `RELIEFMATCH_DEPLOY_KEY` and `RELIEFMATCH_KNOWN_HOST`.
 
-The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
+The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. Copy [the systemd unit](deploy/demo/reliefmatch-receiver.service) to `/var/lib/reliefmatch-ci/reliefmatch-receiver.service` on the host so the loopback receiver stays available across SSH sessions and machine restarts. With the deployment account and directory shown in the unit, install and start it with:
+
+```sh
+sudo install -o root -g root -m 0644 /var/lib/reliefmatch-ci/reliefmatch-receiver.service /etc/systemd/system/reliefmatch-receiver.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now reliefmatch-receiver.service
+sudo systemctl status reliefmatch-receiver.service
+sudo ss -ltnp 'sport = :28764'
+```
+
+If the deploy job reports `ConnectionRefusedError` for `127.0.0.1:28764`, check `sudo systemctl status reliefmatch-receiver.service` and `sudo journalctl -u reliefmatch-receiver.service -n 100`. The receiver must be active on the same host where the forced SSH command runs. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
 
 The release updates the application on an existing Java 21 / WildFly 38.0.1.Final host. Coordinate database migrations, changes to the runtime, deployment scripts and gateway configuration with the operator. Run `python3 -m unittest discover -s deploy/demo -v` to test the delivery checks and simulated rollback.

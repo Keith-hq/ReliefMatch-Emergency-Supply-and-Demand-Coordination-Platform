@@ -1,0 +1,22 @@
+[Unit]
+Description=ReliefMatch verified deployment receiver
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=reliefmatch-ci
+WorkingDirectory=/var/lib/reliefmatch-ci
+ExecStart=/usr/bin/python3 /var/lib/reliefmatch-ci/delivery.py receive
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/reliefmatch-ci
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

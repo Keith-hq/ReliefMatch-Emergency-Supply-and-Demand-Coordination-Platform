@@ -73,3 +73,4 @@
   .match-summary dd{font-size:14px}
   .form-actions,.modal-actions{flex-wrap:wrap}
 }
+.category-bars{display:grid;gap:20px;padding:16px 2px}.category-bar-row{display:grid;grid-template-columns:minmax(90px,1fr) minmax(80px,2fr) auto;align-items:center;gap:14px;color:#bad0d0;font-size:12px}.category-bar-row strong{min-width:42px;text-align:right;color:#e1eeee;font-variant-numeric:tabular-nums}.category-bar-row .mini-progress{width:100%}.category-bar-row .mini-progress span.food{background:var(--yellow)}.category-bar-row .mini-progress span.blanket{background:var(--coral)}
