@@ -354,3 +354,15 @@
 - **审查与验证**：`node --check` 检查两个前端脚本通过；`node --test scripts/check-i18n.mjs` 的 3 项双语测试通过；使用 Python 3 执行 `python -m unittest discover -s deploy/demo -v` 的 4 项发布测试通过；`git diff --check` 通过。首次误用系统 Python 2.7 执行发布测试失败，随后用 Python 3 重跑通过。尝试构建 `reliefmatch/` 时发现本机仅有 Java 17 且未安装 Maven；该项目要求 Java 21，故 Java 编译与端到端联调未验证。工作区未运行容器集成，也未重跑 Actions。
 - **证据与提交**：联调界面和接收服务配置提交为 `eb3f4cf2505aef3577747adfc27f8257fd1ec7e625ffda276a12b483b32756ed`，变更快照见 [eb3f4cf.patch](docs/ai4se/commits/eb3f4cf.patch)。随后文档提交 `99eeaae668ee64debb27fba5f4db97058e13fa8b630e7203798ff600f917963c` 更新证据并与前一提交一并成功推送至 `origin/integration/bilingual-reliefmatch-api`。远端新分支已创建，本次未创建 PR。
 - **待办**：由演示主机运维恢复并持续运行 `delivery.py receive` 服务，确认回环端口 `28764` 已监听后再重跑失败任务。另需团队确认两套应用的发布和数据库隔离方案，再验证真实浏览器登录及业务写入。
+
+### 2026-12-18｜切换 ReliefMatch CI 与协调员组织选择
+
+- **阶段**：实施、测试与评审、交付准备。
+- **目标**：黄奇要求把 CI 和演示部署目标切换到 `reliefmatch/`，并消除协调员创建需求时把目标组织固定为 `shelter-01` 的限制。
+- **工具或模型**：Codex GPT-6；PowerShell、Git、Maven 3.9.9、Docker Desktop、WildFly 38、PostgreSQL、Artemis、Node.js 和 Python 3.13 容器。
+- **关键交互**：部署审查确认现有接收器继续要求 `ROOT.war`，而第二阶段 WAR 需要独立 `reliefmatch_v2` schema、两个数据源和 `ReliefMatchEvents` 队列。保留包名兼容性，改为验证并上传 `reliefmatch/` 的同一 WAR 字节。合并最新 `origin/master` 时发现远端把刘鸿铭控制台放回根项目，按团队决定保留 `reliefmatch/` 中已联调的控制台并删除根项目重复前端。第一次集成验证暴露 `/api/health` 兼容路由被认证过滤器拦成 401，修正公开健康白名单后通过。根上下文冒烟测试又发现容器重建后端口变化，验证脚本改为重新读取实际发布端口。
+- **AI 贡献与产出**：新增协调员专用 `GET /api/organizations/shelters` 及 OpenAPI 契约，加入第二个演示站点和账号。前端登录后加载组织列表，安全转义显示名称和区域，校验提交的组织 ID，并将所选组织写入需求请求。CI 使用 Java 21 和 `scripts/verify-reliefmatch.sh`，验证隔离 Compose 项目、临时端口、完整测试、`ROOT.war` 根上下文和 readiness。部署文档加入独立 schema、WildFly 数据源/JMS 前置配置和 `RELIEFMATCH_HOST_PREPARED` 门槛。更新接收器健康探测和 Linux 回滚测试。
+- **团队决定及原因**：以刘鸿铭的 `reliefmatch/` 控制台为唯一前端，根目录不再作为演示界面。继续使用 `ROOT.war` 只为兼容现有接收器协议。远端主机配置尚未实际执行，故自动发布由 `RELIEFMATCH_HOST_PREPARED=true` 门槛保护，避免未经 schema 和 WildFly 配置验证就切换线上版本。
+- **审查与验证**：`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 通过 12 项单元测试和 8 项集成测试，零失败、零错误、零跳过，并通过同一 `ROOT.war` 根上下文 readiness 检查。集成测试包括两个 shelter 列表、权限、选择 `shelter-02` 创建需求及目标站点可见性。Linux Python 3.13 容器中 5 项部署测试通过。两个前端脚本语法检查、3 项双语词条测试、Bash 语法检查和 `git diff --check` 通过。三处 WAR 文件 SHA-256 均为 `FD7D9840A6AD35F87F433847F48C174320A6B3EE5E8FD4F6983E3A5C78B5DADF`。终端 smoke 检查本地页面 HTTP 200、北区账号入口存在、readiness 为 UP。未进行浏览器视觉检查，也未在远端主机执行 schema 或 WildFly 前置配置。
+- **证据与提交**：实现提交为 `b644a8b`，合并最新远端 `master` 的提交为 `857f667`。详细证据见 [2026-12-18-ci-reliefmatch-org-selector.md](docs/ai4se/evidence/2026-12-18-ci-reliefmatch-org-selector.md)。当前证据追加提交待创建并推送。
+- **待办**：由主机运维执行 `deploy/prepare-reliefmatch.sql` 和 `deploy/reliefmatch-online.cli`，确认 `/api/health/ready` 后设置 `RELIEFMATCH_HOST_PREPARED=true`。之后再让 GitHub Actions 执行一次受保护的演示部署，并核对公开演示入口。浏览器渲染、窄屏和键盘可用性仍待人工验收。
