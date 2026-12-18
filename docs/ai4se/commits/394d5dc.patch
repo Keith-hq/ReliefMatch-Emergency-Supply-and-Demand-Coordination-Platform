@@ -1,0 +1,756 @@
+commit 394d5dc11bb0dd9e7e4626e7d0a2221a351ad036df950d16fc2a2c8993d98e80
+subject Align the classroom receiver with master’s single WAR and check WildFly on the application host
+base 2dab434b3ad417997782bea5e5dbc99b01c33a6d486608c71902d40e2949ada4 ee5bf30318a7ea827a83c47e24b34ad69f96ef83c68e170c8c946606f8d51462
+
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+index 5d5baa9..5f452a2 100644
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -30 +30,7 @@ jobs:
+-      - name: Build, test and exercise the ReliefMatch Compose stack
++      - name: Prepare Chromium checks
++        run: |
++          npm ci --prefix scripts/browser --ignore-scripts --no-audit --no-fund
++          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
++      - name: Build and test the API, browser and restart recovery
++        env:
++          CHECK_BROWSER: 'true'
+@@ -42,33 +47,0 @@ jobs:
+-  preconfigure:
+-    needs: verify
+-    runs-on: ubuntu-latest
+-    timeout-minutes: 15
+-    permissions:
+-      contents: read
+-    steps:
+-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+-        with:
+-          persist-credentials: false
+-      - name: Prepare the verified ReliefMatch host
+-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true'
+-        env:
+-          PRECONFIGURE_KEY: ${{ secrets.RELIEFMATCH_PRECONFIGURE_KEY }}
+-          PINNED_HOST: ${{ secrets.RELIEFMATCH_KNOWN_HOST }}
+-        run: |
+-          set -euo pipefail
+-          umask 077
+-          if [[ -z "$PRECONFIGURE_KEY" ]]; then
+-            echo '::error::RELIEFMATCH_PRECONFIGURE_KEY is required. RELIEFMATCH_DEPLOY_KEY is restricted to verified artifact relay.'
+-            exit 1
+-          fi
+-          keys=$(mktemp -d)
+-          trap 'rm -r "$keys"' EXIT
+-          printf '%s\n' "$PRECONFIGURE_KEY" > "$keys/key"
+-          printf '%s\n' "$PINNED_HOST" > "$keys/known_hosts"
+-          host=${PINNED_HOST%% *}
+-          unset PRECONFIGURE_KEY PINNED_HOST
+-          ssh -T -i "$keys/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+-            -o ConnectTimeout=25 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
+-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$keys/known_hosts" \
+-            "reliefmatch-ci@$host" 'bash -s' < deploy/prepare-online.sh
+-
+@@ -76 +49 @@ jobs:
+-    needs: [verify, preconfigure]
++    needs: verify
+@@ -93 +66 @@ jobs:
+-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true' && needs.preconfigure.result == 'success'
++        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true'
+diff --git a/.gitignore b/.gitignore
+index 2f7cff0..e367e00 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -7,0 +8,6 @@ __pycache__/
++node_modules/
++
++# Private native deployment settings
++gateway.env
++gateway_key
++pinned_host
+diff --git a/deploy/demo/README.md b/deploy/demo/README.md
+new file mode 100644
+index 0000000..e13321a
+--- /dev/null
++++ b/deploy/demo/README.md
+@@ -0,0 +1,29 @@
++# Classroom host operations
++
++The HTTPS gateway and the Java host have different roles. The gateway serves the site through a private reverse SSH connection. The Java host runs Java 21, WildFly 38.0.1.Final, PostgreSQL 16, the embedded Artemis broker and the release receiver. Only the gateway needs inbound public access.
++
++## Application host
++
++Use a private service directory owned by the application user. Keep `env.sh`, `.env`, `gateway.env`, `gateway_key`, `pinned_host` and database backups out of Git. Restrict this directory to the owner. The native host requires Bash, tmux, flock, procps, curl, OpenSSH, Python 3.9+ and an existing configured WildFly and PostgreSQL installation.
++
++1. Set `BASE`, `JAVA_HOME`, `JBOSS_HOME`, `PGDATA`, `PGPORT`, `APP_PORT=28763`, `TZ=Asia/Shanghai` and `PATH` in `env.sh`. The scripts expect WildFly at `$BASE/wildfly`. Keep HTTP and management bound to loopback. Install the PostgreSQL driver and the [native data sources and queue](coordination.cli) once on a fresh, stopped WildFly instance. Stage the JDBC JAR at `$BASE/postgresql.jar`. Run the CLI from `$BASE` with `BASE`, `PGPORT` and `BUSINESS_DB_PASSWORD` exported. For an existing host inspect its bindings before provisioning. The shared-database `reliefmatch_v2` scripts under `deploy/` target a different installation and share JNDI names with this configuration.
++2. Create an isolated `coordination` database with a dedicated `coordination` login as owner. Keep the original inventory database separate. The business application applies versioned migrations on startup. Configure private values for `DB_PASSWORD` (existing inventory pool), `BUSINESS_DB_PASSWORD`, `DEMO_PASSWORD` and, for distinct roles, `SHELTER_DEMO_PASSWORD`, `SUPPLIER_DEMO_PASSWORD` and `COORDINATOR_DEMO_PASSWORD` in `.env`. `BUSINESS_DATE` optionally fixes the scenario date. Seed passwords apply only at account creation.
++3. In `gateway.env` set `GATEWAY_HOST` and the private `GATEWAY_BIND` address reachable by the HTTPS proxy. Pin the SSH host key in `pinned_host`. Restrict `gateway_key` to the two reverse listeners and disable shell sessions. Route `/`, `/index.html`, `/app.css`, `/app.js`, `/i18n.js`, `/api/*`, `/openapi.yaml` and the optional `/docs/*` through the HTTP listener. Keep management and release ports private.
++4. Copy the six shell scripts and `delivery.py` into the service directory. Back up the database and existing deployments before the initial installation. Stop the previous business WAR before starting `ROOT.war` to keep one set of scheduled tasks. Install a verified `ROOT.war` at `wildfly/standalone/deployments/ROOT.war`. Store identical bytes at `releases/<sha256>.war`. After readiness succeeds, point `current.war` to this file. Run `. ./env.sh && python3 -I delivery.py check` in the service directory to check the installation.
++5. Run `bash resume.sh`. On hosts with a user startup hook, invoke `ensure.sh` after user networking is ready. An example for Bash, placed before the non-interactive return, is shown below. The host must supply the working network and persistent user directory. A suspended lab environment needs to be awakened by its platform.
++
++```sh
++if [ -z "${TMUX:-}" ] && [ -x "$HOME/.local/share/reliefmatch/ensure.sh" ]; then
++    "$HOME/.local/share/reliefmatch/ensure.sh" </dev/null >/dev/null 2>&1 || true
++fi
++```
++
++`tmux -L reliefmatch ls` should list `guard`, `app`, `link` and `delivery`. The guard restores missing sessions every ten seconds. `run.sh` verifies the wrapper and JVM identity, keeps PostgreSQL running and closes the monitor's lock descriptor in child services. `link.sh` reconnects the tunnel. `receiver.sh` restarts a failed receiver. For maintenance, create `maintenance` in the service directory before stopping the relevant sessions, then remove that marker and run `bash resume.sh` to restore them. On systemd hosts the included [unit](reliefmatch-receiver.service) can manage the receiver instead of the tmux delivery session. Use one supervisor per process.
++
++## Verified releases
++
++The gateway constrains the CI key to `python3 -I delivery.py relay` with a timeout. The relay connects to its loopback port 28764, forwarded back to the Java host's loopback receiver. The receiver serialises releases and verifies the repository, workflow, push event, successful `verify` job, current `master` commit and raw `ROOT.war` SHA-256 against GitHub. Configure `RELIEFMATCH_DEPLOY_KEY` for the forced command and `RELIEFMATCH_KNOWN_HOST` for the pinned gateway. The private host settings remain on the application host.
++
++The receiver runs the local WildFly CLI on loopback port 30673. It checks both JNDI bindings, JTA modes, connection URLs, live database connections and the durable, unpaused `ReliefMatchEvents` queue. The running application must pass `/api/health/ready` with its schema migration and business tables present. The current checksum and deployed WAR must match. A failed prerequisite stops the release before a file replacement. Verify `delivery.log` and `server.log` locally, repair the resource and retry the failed delivery job for the latest `master` while its artifact is retained.
++
++After staging a candidate, the receiver waits up to 90 seconds for a new WildFly deployment marker and successful readiness. It advances `current.war` only on success and redeploys the previous WAR on failure. Keep database backups for schema recovery. If an interruption leaves a mismatch, check the saved checksum and restore the known good `current.war` to the deployment directory before retrying. Coordinate host script changes separately. Set `RELIEFMATCH_DEPLOY_ENABLED=false` to pause delivery.
+diff --git a/deploy/demo/coordination.cli b/deploy/demo/coordination.cli
+new file mode 100644
+index 0000000..51bf8d4
+--- /dev/null
++++ b/deploy/demo/coordination.cli
+@@ -0,0 +1,7 @@
++module add --name=org.postgresql --resources=postgresql.jar --dependencies=java.sql,java.naming,java.management,java.security.jgss,jakarta.transaction.api
++embed-server --server-config=standalone-full.xml --std-out=echo
++/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql,driver-class-name=org.postgresql.Driver)
++/subsystem=datasources/data-source=CoordinationDS:add(jndi-name=java:jboss/datasources/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://127.0.0.1:${env.PGPORT}/coordination",user-name=coordination,password="${env.BUSINESS_DB_PASSWORD}",jta=false,max-pool-size=8,validate-on-match=true,check-valid-connection-sql="SELECT 1")
++/subsystem=datasources/data-source=CoordinationJpaDS:add(jndi-name=java:jboss/datasources/ReliefMatchJpaDS,driver-name=postgresql,connection-url="jdbc:postgresql://127.0.0.1:${env.PGPORT}/coordination",user-name=coordination,password="${env.BUSINESS_DB_PASSWORD}",jta=true,max-pool-size=8,validate-on-match=true,check-valid-connection-sql="SELECT 1")
++/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents:add(entries=["java:/jms/queue/ReliefMatchEvents"],durable=true)
++stop-embedded-server
+diff --git a/deploy/demo/delivery.py b/deploy/demo/delivery.py
+index 095432b..0d9b5a6 100644
+--- a/deploy/demo/delivery.py
++++ b/deploy/demo/delivery.py
+@@ -9,0 +10 @@ import socketserver
++import subprocess
+@@ -21 +21,0 @@ RELIEFMATCH_HEALTH = '/api/health/ready'
+-LEGACY_HEALTH = '/api/health'
+@@ -55,7 +55,26 @@ def verify(run_id, war):
+-def endpoint_healthy(path):
+-    client = build_opener(ProxyHandler({}))
+-    try:
+-        with client.open('http://127.0.0.1:28763' + path, timeout=3) as response:
+-            return json.load(response)['status'] == 'UP'
+-    except (OSError, ValueError, KeyError):
+-        return False
++def check_host():
++    """Check the local WildFly resources without changing server configuration."""
++    cli = Path(os.environ['JBOSS_HOME']) / 'bin/jboss-cli.sh'
++    port = int(os.environ['PGPORT'])
++    expected = {}
++    for pool, binding, jta in [('CoordinationDS', 'ReliefMatchDS', False),
++                               ('CoordinationJpaDS', 'ReliefMatchJpaDS', True)]:
++        address = '/subsystem=datasources/data-source=' + pool
++        expected[address + ':read-attribute(name=jndi-name)'] = 'java:jboss/datasources/' + binding
++        expected[address + ':read-attribute(name=jta)'] = jta
++        expected[address + ':read-attribute(name=connection-url,resolve-expressions=true)'] = f'jdbc:postgresql://127.0.0.1:{port}/coordination'
++        expected[address + ':test-connection-in-pool'] = [True]
++    queue = '/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents'
++    expected[queue + ':read-attribute(name=entries)'] = ['java:/jms/queue/ReliefMatchEvents']
++    expected[queue + ':read-attribute(name=durable)'] = True
++    expected[queue + ':read-attribute(name=paused)'] = False
++    commands = ','.join(['batch', *expected, 'run-batch --verbose'])
++    result = subprocess.run([cli, '--connect', '--controller=127.0.0.1:30673', '--output-json',
++                             '--commands=' + commands], check=True, capture_output=True, timeout=25)
++    batch = json.loads(result.stdout)
++    if batch['outcome'] != 'success':
++        raise RuntimeError('WildFly resource check failed')
++    for i, (operation, value) in enumerate(expected.items(), 1):
++        step = batch['result'][f'step-{i}']
++        if step['outcome'] != 'success' or step['result'] != value:
++            raise RuntimeError('Unexpected WildFly resource at ' + operation)
+@@ -65,2 +84,7 @@ def healthy():
+-    # Accept the currently running first-stage app as a rollback baseline.
+-    return endpoint_healthy(RELIEFMATCH_HEALTH) or endpoint_healthy(LEGACY_HEALTH)
++    client = build_opener(ProxyHandler({}))
++    try:
++        with client.open('http://127.0.0.1:28763' + RELIEFMATCH_HEALTH, timeout=3) as response:
++            body = json.load(response)
++            return body['status'] == 'UP' and body['check'] == 'ready'
++    except (OSError, ValueError, KeyError, TypeError):
++        return False
+@@ -69 +93 @@ def healthy():
+-def activate(release, require_reliefmatch=False):
++def activate(release):
+@@ -81,2 +105 @@ def activate(release, require_reliefmatch=False):
+-            deployed_health = endpoint_healthy(RELIEFMATCH_HEALTH) if require_reliefmatch else healthy()
+-            if marker.stat().st_mtime_ns != old_time and deployed_health:
++            if marker.stat().st_mtime_ns != old_time and healthy():
+@@ -89,0 +113,3 @@ def install(digest, war):
++    if hashlib.sha256(war).hexdigest() != digest:
++        raise ValueError('release checksum mismatch')
++    check_host()
+@@ -91 +117,4 @@ def install(digest, war):
+-    if previous.parent != RELEASES.resolve() or not healthy():
++    if (previous.parent != RELEASES.resolve() or previous.suffix != '.war'
++            or previous.stem != hashlib.sha256(previous.read_bytes()).hexdigest()
++            or (DEPLOYMENTS / ARTIFACT_NAME).read_bytes() != previous.read_bytes()
++            or (DEPLOYMENTS / 'reliefmatch.war').exists() or not healthy()):
+@@ -94 +123 @@ def install(digest, war):
+-    if release.resolve() == previous and hashlib.sha256(previous.read_bytes()).hexdigest() == digest:
++    if release.resolve() == previous:
+@@ -104 +133 @@ def install(digest, war):
+-            activate(release, require_reliefmatch=True)
++            activate(release)
+@@ -124 +153,2 @@ class Receiver(socketserver.StreamRequestHandler):
+-            print('Delivery rejected', type(error).__name__, flush=True)
++            detail = str(error) if isinstance(error, RuntimeError) else type(error).__name__
++            print('Delivery rejected', detail, flush=True)
+@@ -149,0 +180,5 @@ if __name__ == '__main__':
++    elif sys.argv[1:] == ['check']:
++        check_host()
++        if not healthy():
++            raise SystemExit('ReliefMatch is not ready')
++        print('Ready: both data sources, JMS queue and application schema')
+@@ -156 +191 @@ if __name__ == '__main__':
+-        raise SystemExit('Choose relay or receive')
++        raise SystemExit('Choose relay, check or receive')
+diff --git a/deploy/demo/ensure.sh b/deploy/demo/ensure.sh
+new file mode 100755
+index 0000000..7722240
+--- /dev/null
++++ b/deploy/demo/ensure.sh
+@@ -0,0 +1,10 @@
++#!/usr/bin/env bash
++# User-service entry point for a host with tmux and no service manager.
++set -eu
++cd "$(dirname "$0")"
++umask 077
++unset TMUX
++[[ ! -f maintenance ]] || exit 0
++if ! tmux -L reliefmatch has-session -t "=guard" 2>/dev/null; then
++    tmux -L reliefmatch new-session -d -s guard "bash guard.sh"
++fi
+diff --git a/deploy/demo/guard.sh b/deploy/demo/guard.sh
+new file mode 100755
+index 0000000..b378cf3
+--- /dev/null
++++ b/deploy/demo/guard.sh
+@@ -0,0 +1,18 @@
++#!/bin/bash
++set -eu
++cd "$(dirname "$0")"
++umask 077
++unset TMUX
++start_session() {
++    if ! tmux -L reliefmatch has-session -t "=$1" 2>/dev/null; then
++        tmux -L reliefmatch new-session -d -s "$1" "bash $2" || true
++    fi
++}
++while true; do
++    if [ ! -f maintenance ]; then
++        start_session app run.sh
++        start_session delivery receiver.sh
++        start_session link link.sh
++    fi
++    sleep 10
++done
+diff --git a/deploy/demo/link.sh b/deploy/demo/link.sh
+new file mode 100755
+index 0000000..4de81b6
+--- /dev/null
++++ b/deploy/demo/link.sh
+@@ -0,0 +1,16 @@
++#!/usr/bin/env bash
++set -eu
++cd "$(dirname "$0")"
++umask 077
++. ./gateway.env
++exec 9>link.lock
++flock -n 9 || exit 1
++while true; do
++    if [[ -s link.log && $(stat -c %s link.log) -gt 262144 ]]; then mv link.log link.log.old; fi
++    ssh -NT -F /dev/null -i "$PWD/gateway_key" -o UserKnownHostsFile="$PWD/pinned_host" \
++        -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes \
++        -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=15 \
++        -R "$GATEWAY_BIND:28763:127.0.0.1:28763" -R 127.0.0.1:28764:127.0.0.1:28764 \
++        "reliefmatch-link@$GATEWAY_HOST" 9>&- >>link.log 2>&1 || true
++    sleep 12 9>&-
++done
+diff --git a/deploy/demo/receiver.sh b/deploy/demo/receiver.sh
+new file mode 100755
+index 0000000..34e0aae
+--- /dev/null
++++ b/deploy/demo/receiver.sh
+@@ -0,0 +1,11 @@
++#!/usr/bin/env bash
++set -eu
++cd "$(dirname "$0")"
++umask 077
++. ./env.sh
++exec 9>receiver.lock
++flock -n 9 || exit 1
++while true; do
++    python3 -I delivery.py receive 9>&- >>delivery.log 2>&1 || true
++    sleep 15 9>&-
++done
+diff --git a/deploy/demo/reliefmatch-receiver.service b/deploy/demo/reliefmatch-receiver.service
+index 74c44e8..8d563a0 100644
+--- a/deploy/demo/reliefmatch-receiver.service
++++ b/deploy/demo/reliefmatch-receiver.service
+@@ -10 +10 @@ WorkingDirectory=/var/lib/reliefmatch-ci
+-ExecStart=/usr/bin/python3 /var/lib/reliefmatch-ci/delivery.py receive
++ExecStart=/bin/bash -ec '. ./env.sh && exec /usr/bin/python3 -I delivery.py receive'
+diff --git a/deploy/demo/resume.sh b/deploy/demo/resume.sh
+new file mode 100755
+index 0000000..70c880d
+--- /dev/null
++++ b/deploy/demo/resume.sh
+@@ -0,0 +1,13 @@
++#!/usr/bin/env bash
++set -eu
++cd "$(dirname "$0")"
++bash ensure.sh
++for attempt in {1..55}; do
++    if curl --noproxy '*' -fsS --max-time 4 http://127.0.0.1:28763/api/health/ready 2>/dev/null; then
++        echo
++        tmux -L reliefmatch list-sessions
++        exit 0
++    fi
++    sleep 3
++done
++exit 1
+diff --git a/deploy/demo/run.sh b/deploy/demo/run.sh
+new file mode 100755
+index 0000000..d77d6d6
+--- /dev/null
++++ b/deploy/demo/run.sh
+@@ -0,0 +1,29 @@
++#!/usr/bin/env bash
++# Native, user-owned classroom installation. env.sh sets the runtime paths and ports.
++set -eu
++cd "$(dirname "$0")"
++umask 077
++. ./env.sh
++. ./.env
++: "${DB_PASSWORD:?}" "${BUSINESS_DB_PASSWORD:?}" "${DEMO_PASSWORD:?}"
++export DB_PASSWORD BUSINESS_DB_PASSWORD DEMO_PASSWORD BUSINESS_DATE
++export SHELTER_DEMO_PASSWORD SUPPLIER_DEMO_PASSWORD COORDINATOR_DEMO_PASSWORD
++exec 8>runtime.lock
++flock -n 8 || exit 1
++while true; do
++    if ! pg_ctl status >/dev/null; then
++        pg_ctl -l "$BASE/postgres.log" -o "-p $PGPORT -h 127.0.0.1 -k $BASE -c shared_buffers=48MB -c max_connections=40" \
++            start 8>&- || { sleep 20; continue; }
++    fi
++    pid=$(cat server.pid 2>/dev/null || true)
++    # A recycled PID is insufficient evidence that the wrapper survived a host restart.
++    if ! [[ $pid =~ ^[0-9]+$ ]] || ! grep -aFq "$JBOSS_HOME/bin/standalone.sh" "/proc/$pid/cmdline" 2>/dev/null; then
++        if ! pgrep -u "$(id -u)" -f "^$JAVA_HOME/bin/java .*$JBOSS_HOME/jboss-modules.jar" >/dev/null; then
++            [[ ! -f server.log ]] || mv server.log server.log.old
++            "$JBOSS_HOME/bin/standalone.sh" -c standalone-full.xml -b 127.0.0.1 -bmanagement 127.0.0.1 \
++                -Djboss.socket.binding.port-offset=$((APP_PORT-8080)) >server.log 2>&1 8>&- &
++            echo $! >server.pid
++        fi
++    fi
++    sleep 12 8>&-
++done
+diff --git a/deploy/demo/test_delivery.py b/deploy/demo/test_delivery.py
+index 2c66d8f..d3b6afe 100644
+--- a/deploy/demo/test_delivery.py
++++ b/deploy/demo/test_delivery.py
+@@ -1,0 +2 @@ import hashlib
++import json
+@@ -6 +7 @@ import unittest
+-from unittest.mock import call, patch
++from unittest.mock import call, patch, Mock
+@@ -45,7 +46,17 @@ class DeliveryTest(unittest.TestCase):
+-    def test_healthy_accepts_reliefmatch_and_legacy_rollback_routes(self):
+-        with patch.object(delivery, 'endpoint_healthy', side_effect=[True]) as probe:
+-            self.assertTrue(delivery.healthy())
+-            probe.assert_called_once_with(delivery.RELIEFMATCH_HEALTH)
+-        with patch.object(delivery, 'endpoint_healthy', side_effect=[False, True]) as probe:
+-            self.assertTrue(delivery.healthy())
+-            probe.assert_has_calls([call(delivery.RELIEFMATCH_HEALTH), call(delivery.LEGACY_HEALTH)])
++    @patch.dict(os.environ, JBOSS_HOME='/opt/wildfly', PGPORT='5432')
++    @patch.object(delivery.subprocess, 'run')
++    def test_resource_checks(self, run):
++        url = 'jdbc:postgresql://127.0.0.1:5432/coordination'
++        values = ['java:jboss/datasources/ReliefMatchDS', False, url, [True],
++                  'java:jboss/datasources/ReliefMatchJpaDS', True, url, [True],
++                  ['java:/jms/queue/ReliefMatchEvents'], True, False]
++        steps = {f'step-{i}': dict(outcome='success', result=v) for i, v in enumerate(values, 1)}
++        def response():
++            return Mock(stdout=json.dumps(dict(outcome='success', result=steps)))
++        run.return_value = response()
++        delivery.check_host()
++        self.assertIn('--controller=127.0.0.1:30673', run.call_args.args[0])
++        for i, step in steps.items():
++            with self.subTest(step=i), patch.dict(step, result=None), self.assertRaises(RuntimeError):
++                run.return_value = response()
++                delivery.check_host()
+@@ -53,3 +64,10 @@ class DeliveryTest(unittest.TestCase):
+-    @patch.object(delivery, 'healthy', return_value=True)
+-    @patch.object(delivery, 'activate')
+-    def test_rollback_then_success(self, activate, _health):
++    @patch.object(delivery, 'build_opener')
++    def test_only_business_readiness_is_accepted(self, opener):
++        response = opener.return_value.open.return_value.__enter__.return_value
++        for body, accepted in [({'status':'UP'}, False), ({'status':'UP','check':'live'}, False),
++                               ({'status':'UP','check':'ready'}, True), (None, False)]:
++            response.read.return_value = json.dumps(body)
++            self.assertEqual(delivery.healthy(), accepted)
++        self.assertTrue(opener.return_value.open.call_args.args[0].endswith('/api/health/ready'))
++
++    def baseline(self):
+@@ -61 +79,2 @@ class DeliveryTest(unittest.TestCase):
+-        previous = delivery.RELEASES / ('a' * 64 + '.war')
++        delivery.DEPLOYMENTS.mkdir(parents=True)
++        previous = delivery.RELEASES / (hashlib.sha256(b'previous').hexdigest() + '.war')
+@@ -63,0 +83,30 @@ class DeliveryTest(unittest.TestCase):
++        (delivery.DEPLOYMENTS / 'ROOT.war').write_bytes(previous.read_bytes())
++        return previous
++
++    @patch.object(delivery, 'healthy', return_value=True)
++    @patch.object(delivery, 'check_host')
++    @patch.object(delivery, 'activate')
++    def test_preflight_failures_leave_live_files_untouched(self, activate, check, health):
++        previous = self.baseline()
++        check.side_effect = RuntimeError('queue paused')
++        with self.assertRaises(RuntimeError):
++            delivery.install(self.digest, self.package)
++        check.side_effect = None
++        health.return_value = False
++        with self.assertRaises(RuntimeError):
++            delivery.install(self.digest, self.package)
++        health.return_value = True
++        with self.assertRaises(ValueError):
++            delivery.install(self.digest, b'altered')
++        (delivery.DEPLOYMENTS / 'reliefmatch.war').touch()
++        with self.assertRaises(RuntimeError):
++            delivery.install(self.digest, self.package)
++        self.assertEqual(list(delivery.RELEASES.iterdir()), [previous])
++        self.assertEqual(delivery.CURRENT.resolve(), previous.resolve())
++        activate.assert_not_called()
++
++    @patch.object(delivery, 'check_host')
++    @patch.object(delivery, 'healthy', return_value=True)
++    @patch.object(delivery, 'activate')
++    def test_rollback_then_success(self, activate, _health, _check):
++        previous = self.baseline()
+@@ -68 +117 @@ class DeliveryTest(unittest.TestCase):
+-        self.assertEqual(activate.call_args_list[0], call(delivery.RELEASES / (self.digest + '.war'), require_reliefmatch=True))
++        self.assertEqual(activate.call_args_list[0], call(delivery.RELEASES / (self.digest + '.war')))
+@@ -73 +122 @@ class DeliveryTest(unittest.TestCase):
+-        self.assertEqual(activate.call_args_list[2], call(delivery.RELEASES / (self.digest + '.war'), require_reliefmatch=True))
++        self.assertEqual(activate.call_args_list[2], call(delivery.RELEASES / (self.digest + '.war')))
+@@ -74,0 +124 @@ class DeliveryTest(unittest.TestCase):
++        (delivery.DEPLOYMENTS / 'ROOT.war').write_bytes(self.package)
+diff --git a/reliefmatch/openapi.yaml b/reliefmatch/openapi.yaml
+index b97fedb..a67b20d 100644
+--- a/reliefmatch/openapi.yaml
++++ b/reliefmatch/openapi.yaml
+@@ -11,2 +10,0 @@ servers:
+-  - url: http://localhost:8080/reliefmatch
+-    description: Local Docker Compose server
+@@ -14,0 +13,2 @@ servers:
++  - url: /reliefmatch
++    description: Same-origin Docker Compose application
+@@ -632,0 +633 @@ components:
++        businessDate: { type: string, format: date, nullable: true, description: Effective stock date on readiness checks }
+diff --git a/reliefmatch/pom.xml b/reliefmatch/pom.xml
+index 836bb06..172b933 100644
+--- a/reliefmatch/pom.xml
++++ b/reliefmatch/pom.xml
+@@ -60 +60,4 @@
+-        <configuration><failOnMissingWebXml>false</failOnMissingWebXml></configuration>
++        <configuration>
++          <failOnMissingWebXml>false</failOnMissingWebXml>
++          <webResources><resource><directory>${project.basedir}</directory><includes><include>openapi.yaml</include></includes></resource></webResources>
++        </configuration>
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
+index b6c7058..7312a03 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
+@@ -9,0 +10 @@ import org.reliefmatch.persistence.Database;
++import org.reliefmatch.service.BusinessClock;
+@@ -15 +16,2 @@ public class HealthResource {
+-    @GET @Path("/live") public Health live(){return new Health("UP","live",null);}
++    @Inject BusinessClock clock;
++    @GET @Path("/live") public Health live(){return new Health("UP","live",null,null);}
+@@ -18,2 +20,11 @@ public class HealthResource {
+-        try(var c=database.connection();var q=c.createStatement();var rs=q.executeQuery("SELECT 1")){
+-            if(rs.next())return new Health("UP","ready","PostgreSQL connected");
++        String probe = """
++            SELECT 1 FROM schema_migration WHERE version = 3
++              AND to_regclass('organization') IS NOT NULL
++              AND to_regclass('supply_batch') IS NOT NULL
++              AND to_regclass('demand') IS NOT NULL
++              AND to_regclass('allocation') IS NOT NULL
++              AND to_regclass('outbox_event') IS NOT NULL
++              AND to_regclass('notification') IS NOT NULL
++            """;
++        try(var c=database.connection();var q=c.createStatement();var rs=q.executeQuery(probe)){
++            if(rs.next())return new Health("UP","ready","PostgreSQL connected",clock.today().toString());
+@@ -23 +34 @@ public class HealthResource {
+-    public record Health(String status,String check,String database){}
++    public record Health(String status,String check,String database,String businessDate){}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java b/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
+index b272374..45085d2 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
+@@ -59 +59,8 @@ public class SchemaInitializer {
+-                insert.setString(1,users[i]); insert.setString(2,users[i]); insert.setString(3,Passwords.hash(password)); insert.setString(4,roles[i]); insert.setString(5,organizations[i]); insert.addBatch();
++                String secret = System.getenv().getOrDefault(roles[i] + "_DEMO_PASSWORD", password);
++                if (secret.isBlank()) throw new IllegalStateException("Empty demo password");
++                insert.setString(1, users[i]);
++                insert.setString(2, users[i]);
++                insert.setString(3, Passwords.hash(secret));
++                insert.setString(4, roles[i]);
++                insert.setString(5, organizations[i]);
++                insert.addBatch();
+diff --git a/reliefmatch/src/main/webapp/app.js b/reliefmatch/src/main/webapp/app.js
+index d010b9b..89c8aac 100644
+--- a/reliefmatch/src/main/webapp/app.js
++++ b/reliefmatch/src/main/webapp/app.js
+@@ -42,0 +43 @@
++    if (state.businessDate) return state.businessDate;
+@@ -190 +191 @@
+-    const [demands, supplies, allocations, notifications, organizations] = await Promise.all([
++    const [demands, supplies, allocations, notifications, organizations, health] = await Promise.all([
+@@ -192 +193,2 @@
+-      activeUser.role === 'COORDINATOR' ? api('organizations/shelters') : Promise.resolve([])
++      activeUser.role === 'COORDINATOR' ? api('organizations/shelters') : Promise.resolve([]),
++      api('health/ready')
+@@ -194,0 +197,2 @@
++    state.businessDate = health.businessDate;
++    state.organizations = organizations;
+@@ -199 +202,0 @@
+-    state.organizations = organizations;
+@@ -499 +502 @@
+-    const form = event.currentTarget;
++    const form = event.target;
+@@ -519 +522 @@
+-  function fieldError(id, key) {
++  function fieldError(id, key, params) {
+@@ -522 +525 @@
+-    if (message) message.textContent = t(key);
++    if (message) message.textContent = t(key, params);
+@@ -552 +555 @@
+-      if (!isDemand && (!data.expiryDate || data.expiryDate < today())) return fieldError('modal-expiryDate','invalidExpiry');
++      if (!isDemand && (!data.expiryDate || data.expiryDate < today())) return fieldError('modal-expiryDate','invalidExpiry',{date:today()});
+diff --git a/reliefmatch/src/main/webapp/i18n.js b/reliefmatch/src/main/webapp/i18n.js
+index 2ac10ba..0b9278d 100644
+--- a/reliefmatch/src/main/webapp/i18n.js
++++ b/reliefmatch/src/main/webapp/i18n.js
+@@ -88 +88 @@
+-    pendingReview: ["Pending review", "待审核"],
++    pendingReview: ["Pending delivery", "待交付"],
+diff --git a/scripts/browser/flow.cjs b/scripts/browser/flow.cjs
+new file mode 100644
+index 0000000..944841a
+--- /dev/null
++++ b/scripts/browser/flow.cjs
+@@ -0,0 +1,126 @@
++// Run against a fresh classroom database. The scenario leaves one finished delivery.
++const assert = require('node:assert/strict');
++const {chromium} = require('playwright-core');
++const origin = new URL(process.argv[2]);
++if (origin.protocol !== 'https:' && origin.hostname !== '127.0.0.1') throw Error('Use HTTPS or loopback');
++
++async function run() {
++  const browser = await chromium.launch({executablePath: process.env.CHROME_PATH});
++  try {
++    const page = await browser.newPage({viewport:{width:1440,height:960}});
++    const errors = [];
++    page.on('pageerror', error => errors.push(error.message));
++    page.setDefaultTimeout(15000);
++    const nav = name => page.click(`[data-page="${name}"]`);
++    const action = name => page.click(`[data-action="${name}"]`);
++    async function request(method, path, click, status=200) {
++      console.log('Checking',method,path);
++      const [response] = await Promise.all([
++        page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === '/api/' + path),
++        click()
++      ]);
++      assert.equal(response.status(), status, path);
++      if (status !== 204) return response.json();
++    }
++    async function login(role) {
++      const prefix = role === 'coord' ? 'COORDINATOR' : role.toUpperCase();
++      const secret = process.env[prefix + '_DEMO_PASSWORD'] || process.env.DEMO_PASSWORD;
++      if (!secret) throw Error('Missing demo credentials');
++      await page.click(`[data-demo-user="${role}-demo"]`);
++      await page.fill('#password', secret);
++      await request('GET','notifications', () => page.click('#login-button'));
++      await page.waitForLoadState('networkidle');
++      await page.locator('#workspace').waitFor();
++    }
++    async function logout() {
++      await page.click('#user-menu');
++      await request('POST','auth/logout', () => action('logout'), 204);
++      await page.locator('#login-screen').waitFor();
++    }
++    async function register(kind) {
++      await action('new-' + kind);
++      await page.selectOption('#modal-category','BLANKET');
++      await page.fill('#modal-quantity','6');
++      if (kind === 'supply') {
++        await page.selectOption('#modal-region','R2');
++        const date = await page.getAttribute('#modal-expiryDate','min');
++        assert.equal(date,process.env.BUSINESS_DATE || '2026-12-14');
++        await page.click('#modal-form [type="submit"]');
++        assert.ok((await page.innerText('#modal-expiryDate-error')).includes(date));
++        await page.fill('#modal-expiryDate','2035-05-12');
++      }
++      const entry = await request('POST', kind === 'supply' ? 'supplies' : 'demands',
++        () => page.click('#modal-form [type="submit"]'), 201);
++      await page.locator(`.data-table [data-${kind}-id="${entry.id}"]`).waitFor();
++      return entry.id;
++    }
++    await page.goto(origin.href);
++    await login('shelter');
++    const demand = await register('demand');
++    await logout();
++    await login('supplier');
++    const batch = await register('supply');
++
++    await page.fill('#inventory-search',batch);
++    assert.equal(await page.locator('.data-table tbody tr:visible').count(),1);
++    await logout();
++    await login('coord');
++    await action('new-demand');
++    await page.selectOption('#modal-organization','shelter-02');
++    assert.equal(await page.inputValue('#modal-organization'),'shelter-02');
++    await page.click('#modal-form [data-close-modal]');
++    await nav('inventory');
++    assert.equal(await page.locator('[data-action="new-supply"]').count(),0);
++    await nav('settings');
++    await page.check('[data-language="zh"]');
++    await page.reload();
++    await page.locator('[data-page="recommendations"]').waitFor();
++    await page.waitForLoadState('networkidle');
++    assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN');
++    await nav('settings');
++    await page.check('[data-language="en"]');
++    await nav('recommendations');
++    const match = page.locator('tr').filter({hasText:demand}).filter({hasText:batch});
++    await match.waitFor();
++    await page.check('[name="weight-mode"][value="urgencyFirst"]');
++    assert.match(await page.locator('#page-content h2').first().innerText(), /urgency-first/i);
++    await match.locator('[data-allocation-suggestion]').click();
++    const allocation = await request('POST','allocations',
++      () => page.click('#confirm-allocation-form [type="submit"]'),201);
++    assert.equal(allocation.quantity,6);
++    const details = page.locator(`[data-allocation-id="${allocation.id}"]`);
++    for (const status of ['IN_TRANSIT','DELIVERED']) {
++      await details.click();
++      await page.selectOption('#allocation-status',status);
++      const updated = await request('PATCH',`allocations/${allocation.id}/status`,
++        () => page.click('#allocation-status-form [type="submit"]'));
++      assert.equal(updated.status,status);
++      await page.waitForLoadState('networkidle');
++    }
++    await details.click();
++    assert.equal(await page.locator('#allocation-status').count(),0);
++    await page.click('#modal-root [data-close-modal]');
++    await logout();
++    await login('shelter');
++    await nav('allocations');
++    const row = page.locator('tr').filter({has:page.locator(`[data-allocation-id="${allocation.id}"]`)});
++    assert.match(await row.innerText(), /delivered/i);
++    const notice = page.locator('.notice-card.unread').filter({hasText:/6 units of Blankets/i}).first();
++    for (let attempt=0; attempt<18; attempt++) {
++      await nav('notifications');
++      await request('GET','notifications', () => page.click('#refresh-button'));
++      await page.waitForLoadState('networkidle');
++      if (await notice.isVisible()) break;
++      await page.waitForTimeout(1200);
++    }
++    const read = notice.locator('[data-read-notification]');
++    const id = await read.getAttribute('data-read-notification');
++    const marked = await request('PATCH',`notifications/${id}/read`, () => read.click());
++    assert.ok(marked.readAt);
++    await page.locator(`[data-read-notification="${id}"]`).waitFor({state:'detached'});
++    await logout();
++    assert.deepEqual(errors, []);
++    console.log('PASS browser sessions, bilingual UI, demand, batch, profiles, allocation, delivery and notification');
++  } finally { await browser.close(); }
++}
++run().catch(error => { console.error(error.message); process.exitCode=1; });
+diff --git a/scripts/browser/package-lock.json b/scripts/browser/package-lock.json
+new file mode 100644
+index 0000000..45ba402
+--- /dev/null
++++ b/scripts/browser/package-lock.json
+@@ -0,0 +1,25 @@
++{
++  "name": "reliefmatch-checks",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "reliefmatch-checks",
++      "dependencies": {
++        "playwright-core": "1.56.1"
++      }
++    },
++    "node_modules/playwright-core": {
++      "version": "1.56.1",
++      "resolved": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz",
++      "integrity": "sha512-hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==",
++      "license": "Apache-2.0",
++      "bin": {
++        "playwright-core": "cli.js"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    }
++  }
++}
+diff --git a/scripts/browser/package.json b/scripts/browser/package.json
+new file mode 100644
+index 0000000..d6d7fd1
+--- /dev/null
++++ b/scripts/browser/package.json
+@@ -0,0 +1 @@
++{"name":"reliefmatch-checks","private":true,"dependencies":{"playwright-core":"1.56.1"}}
+diff --git a/scripts/check-coordination.sql b/scripts/check-coordination.sql
+new file mode 100644
+index 0000000..ac4ba95
+--- /dev/null
++++ b/scripts/check-coordination.sql
+@@ -0,0 +1,19 @@
++-- Compare the persisted counters with allocations in one read-only snapshot.
++-- A cancelled allocation releases both its batch quantity and its demand share.
++WITH active AS (
++    SELECT demand_id, supply_batch_id, quantity
++    FROM allocation WHERE status <> 'CANCELLED'
++), used AS (
++    SELECT supply_batch_id, sum(quantity) AS units FROM active GROUP BY supply_batch_id
++), assigned AS (
++    SELECT demand_id, sum(quantity) AS units FROM active GROUP BY demand_id
++)
++SELECT 'supply' AS kind, b.id, b.initial_quantity - b.remaining_quantity AS stored,
++       coalesce(u.units, 0) AS expected
++FROM supply_batch b LEFT JOIN used u ON b.id = u.supply_batch_id
++WHERE b.initial_quantity - b.remaining_quantity <> coalesce(u.units, 0)
++UNION ALL
++SELECT 'demand', d.id, d.allocated_quantity, coalesce(a.units, 0)
++FROM demand d LEFT JOIN assigned a ON d.id = a.demand_id
++WHERE d.allocated_quantity <> coalesce(a.units, 0)
++ORDER BY kind, id;
+diff --git a/scripts/verify-reliefmatch.sh b/scripts/verify-reliefmatch.sh
+index 283f3ba..43adfd9 100644
+--- a/scripts/verify-reliefmatch.sh
++++ b/scripts/verify-reliefmatch.sh
+@@ -24,0 +25,2 @@ trap cleanup EXIT
++DEMO_PASSWORD=$(openssl rand -hex 18)
++export DEMO_PASSWORD
+@@ -63,0 +66,18 @@ curl -fsS "http://127.0.0.1:${app_port}/api/health/ready" |
++
++origin="http://127.0.0.1:${app_port}"
++curl -fsS "$origin/openapi.yaml" | cmp - openapi.yaml
++if [[ ${CHECK_BROWSER:-} == true ]]; then
++    node ../scripts/browser/flow.cjs "$origin/"
++fi
++
++docker compose up -d --force-recreate --wait --wait-timeout 180 app
++sql() {
++    docker compose exec -T postgres psql -XqAt -v ON_ERROR_STOP=1 -U reliefmatch -d reliefmatch "$@"
++}
++sql -c "SELECT count(*) FROM allocation WHERE status='DELIVERED'" | grep -Ex '[1-9][0-9]*'
++differences=$(sql < ../scripts/check-coordination.sql)
++if [[ -n "$differences" ]]; then
++    printf 'Inventory or demand imbalance (type, ID, stored, expected)\n%s\n' "$differences" >&2
++    exit 1
++fi
++echo 'PASS deliveries and all batch and demand counters after restart'
