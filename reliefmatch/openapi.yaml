@@ -589,5 +589,6 @@ components:
         status: { type: string, enum: [UP] }
         check: { type: string, enum: [live, ready] }
         database: { type: string, nullable: true }
+        businessDate: { type: string, format: date, nullable: true, description: Effective stock date on readiness checks }
 security:
   - bearerAuth: []

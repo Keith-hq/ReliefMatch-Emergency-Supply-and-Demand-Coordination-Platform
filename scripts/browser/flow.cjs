@@ -14,6 +14,7 @@ async function run() {
     const nav = name => page.click(`[data-page="${name}"]`);
     const action = name => page.click(`[data-action="${name}"]`);
     async function request(method, path, click, status=200) {
+      console.log('Checking',method,path);
       const [response] = await Promise.all([
         page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === '/reliefmatch/api/' + path),
         click()
@@ -27,6 +28,7 @@ async function run() {
       await page.click(`[data-demo-user="${role}-demo"]`);
       await page.fill('#password', secret);
       await request('GET','notifications', () => page.click('#login-button'));
+      await page.waitForLoadState('networkidle');
       await page.locator('#workspace').waitFor();
     }
     async function logout() {
@@ -64,6 +66,7 @@ async function run() {
     await page.check('[data-language="zh"]');
     await page.reload();
     await page.locator('[data-page="recommendations"]').waitFor();
+    await page.waitForLoadState('networkidle');
     assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN');
     await nav('settings');
     await page.check('[data-language="en"]');

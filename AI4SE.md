@@ -351,3 +351,9 @@
 - **工具与产出**　Codex 检查了启动过程、进程锁、数据库目录、反向连接、GitHub Actions 和前端调用。采用同一 WildFly 的两个独立 WAR 和隔离数据库。根 Compose、浏览器业务测试与交付接收端共用这组应用，保留原有库存接口。
 - **验证与决定**　发现运行环境重建后应用、接收器和连接会话均已退出。备份后恢复服务，主分支 [50129879240](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50129879240) 重跑成功。远端 25 项平台单元测试、12 项业务单元测试，以及 6 项发布测试、3 项双语测试通过。两个 WAR 已在演示环境通过就绪检查。团队评审待完成。
 - **证据**　`deploy/business.cli`、`scripts/integration.sh`、`scripts/browser/flow.cjs`、`deploy/demo/test_delivery.py`。浏览器演练、CI 结果及提交快照待补充。
+
+### 2026-12-18｜浏览器业务闭环验证
+
+- **目标与工具**　用户要求解决联调问题。Codex 用 Chromium 按角色操作双语页面，并核对服务器状态和 GitHub Actions。
+- **检查与产出**　登录返回 200 后，概览把已翻译的类别再次作为翻译键，导致工作台停止渲染。[首次 CI](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50231564105) 通过 8 项业务集成测试后也在浏览器步骤超时。修复概览渲染、推荐统计分母、取消状态显示和相同按钮重试的幂等键，并通过就绪接口提供演示业务日期。
+- **验证与决定**　远端重新打包后，两套 WAR 在同一 WildFly 部署成功。公网 Chromium 实测三角色登录、登记需求及物资、语言切换与刷新、权重切换、分配确认、运输、交付、通知已读和退出通过。用户要求暂缓报告，评审与合并由团队负责。实现及快照见下方联调证据索引。
