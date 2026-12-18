@@ -4,8 +4,13 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root/reliefmatch"
 export COMPOSE_PROJECT_NAME="reliefmatch-ci-${GITHUB_RUN_ID:-local}-$$"
-export RELIEFMATCH_HTTP_PORT=0
-export RELIEFMATCH_POSTGRES_PORT=0
+if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    export RELIEFMATCH_HTTP_PORT=18080
+    export RELIEFMATCH_POSTGRES_PORT=15432
+else
+    export RELIEFMATCH_HTTP_PORT=0
+    export RELIEFMATCH_POSTGRES_PORT=0
+fi
 
 cleanup() {
     status=$?
@@ -20,9 +25,15 @@ trap cleanup EXIT
 mvn -B clean package
 docker compose up -d --build --wait --wait-timeout 180
 app_port=$(docker compose port app 8080 | sed 's/.*://')
+python_command=$(command -v python3 || command -v python || true)
+if [[ -z "$python_command" ]]; then
+    echo 'Python 3 is required to inspect Failsafe reports.' >&2
+    exit 1
+fi
+
 mvn -B -Dreliefmatch.baseUrl="http://127.0.0.1:${app_port}" -Pintegration-tests verify
 
-python3 - <<'PY'
+"$python_command" - <<'PY'
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -49,4 +60,4 @@ export RELIEFMATCH_CONTEXT_PATH=
 docker compose up -d --build --force-recreate --wait --wait-timeout 180 app
 app_port=$(docker compose port app 8080 | sed 's/.*://')
 curl -fsS "http://127.0.0.1:${app_port}/api/health/ready" |
-    python3 -c "import json,sys; assert json.load(sys.stdin)['status'] == 'UP'"
+    "$python_command" -c "import json,sys; assert json.load(sys.stdin)['status'] == 'UP'"

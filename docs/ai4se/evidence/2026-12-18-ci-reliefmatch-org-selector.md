@@ -57,6 +57,8 @@ target/ROOT.war
 
 Terminal smoke checks against the locally started Compose app returned page HTTP 200, `shelter-north-demo` present in the page source, and readiness `UP`.
 
+After the merge was pushed, GitHub Actions run `50283931098` reached the Java setup, deployment rules, and bilingual checks successfully, then failed in the ReliefMatch Compose step. The public GitHub API exposed the failed step status but not its log body without repository authentication. A local Git Bash reproduction first reached all 12 unit and 8 integration tests and then showed `python3: command not found` on this Windows host while inspecting reports. The script now accepts `python3` or `python`, uses fixed isolated ports on GitHub runners and re-reads the published port after the root-context recreation. The same script then completed locally with `Integration tests: 8, skipped: 0, failures: 0, errors: 0` and the root `ROOT.war` readiness check.
+
 The first integration attempt failed because the new `/api/health` compatibility route was still protected and returned 401. The filter whitelist was corrected and the suite passed. A root-context smoke attempt first used the old randomly published port after container recreation. The script was corrected to read the published port again and then passed.
 
 ## Delivery state
