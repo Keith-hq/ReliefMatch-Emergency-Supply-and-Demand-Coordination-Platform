@@ -15,6 +15,8 @@ Huang Qi requested that the deployment not skip the database schema, WildFly dat
 
 GitHub Actions run [50313021384](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50313021384) for commit `7f750c2b373e4ca769cf014d39d7dbd5058bc1a748aff4dad478171a82462c33` completed the `verify` job successfully. Its `preconfigure` job attempted to send a shell script through the artifact relay key and returned `Deployment rejected`. The `delivery` job was consequently skipped. This confirms that no schema or WildFly preconfiguration and no WAR cutover occurred.
 
+The workflow was corrected in commit `988bea0ee927fcbb54c63dd0db4eea091421fca1e8ca80e910c60c5c34d3cf51` to require a separate administrator key. Follow-up Actions run [50316209381](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50316209381) completed `verify` successfully and failed `preconfigure` with `RELIEFMATCH_PRECONFIGURE_KEY is required. RELIEFMATCH_DEPLOY_KEY is restricted to verified artifact relay.` The delivery job was skipped as designed. This confirms that the code path and deployment gate work, while the online change remains blocked by the missing host-administration credential.
+
 A terminal-only GET to the health endpoint in Li's guide returned HTTP 200 with `{"queue":"AllocationEvents","status":"UP"}`. This is evidence that the existing first-stage app is healthy. It does not show that the ReliefMatch second-stage app has been deployed.
 
 ## Correction and next prerequisite
