@@ -53,7 +53,14 @@ public class SchemaInitializer {
         String[] organizations = {"shelter-01", "supplier-01", null};
         try (var insert = connection.prepareStatement("INSERT INTO app_user(id,username,password_hash,role,organization_id,enabled) VALUES (?,?,?,?,?,TRUE) ON CONFLICT(username) DO NOTHING")) {
             for (int i=0;i<users.length;i++) {
-                insert.setString(1,users[i]); insert.setString(2,users[i]); insert.setString(3,Passwords.hash(password)); insert.setString(4,roles[i]); insert.setString(5,organizations[i]); insert.addBatch();
+                String secret = System.getenv().getOrDefault(roles[i] + "_DEMO_PASSWORD", password);
+                if (secret.isBlank()) throw new IllegalStateException("Empty demo password");
+                insert.setString(1, users[i]);
+                insert.setString(2, users[i]);
+                insert.setString(3, Passwords.hash(secret));
+                insert.setString(4, roles[i]);
+                insert.setString(5, organizations[i]);
+                insert.addBatch();
             }
             insert.executeBatch();
         }

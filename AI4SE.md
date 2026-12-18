@@ -343,3 +343,11 @@
 - **审查与验证**：`node --check` 检查两个前端脚本通过；`node --test scripts/check-i18n.mjs` 的 3 项双语测试通过；使用 Python 3 执行 `python -m unittest discover -s deploy/demo -v` 的 4 项发布测试通过；`git diff --check` 通过。首次误用系统 Python 2.7 执行发布测试失败，随后用 Python 3 重跑通过。尝试构建 `reliefmatch/` 时发现本机仅有 Java 17 且未安装 Maven；该项目要求 Java 21，故 Java 编译与端到端联调未验证。工作区未运行容器集成，也未重跑 Actions。
 - **证据与提交**：联调界面和接收服务配置提交为 `eb3f4cf2505aef3577747adfc27f8257fd1ec7e625ffda276a12b483b32756ed`，变更快照见 [eb3f4cf.patch](docs/ai4se/commits/eb3f4cf.patch)。随后文档提交 `99eeaae668ee64debb27fba5f4db97058e13fa8b630e7203798ff600f917963c` 更新证据并与前一提交一并成功推送至 `origin/integration/bilingual-reliefmatch-api`。远端新分支已创建，本次未创建 PR。
 - **待办**：由演示主机运维恢复并持续运行 `delivery.py receive` 服务，确认回环端口 `28764` 已监听后再重跑失败任务。另需团队确认两套应用的发布和数据库隔离方案，再验证真实浏览器登录及业务写入。
+
+### 2026-12-18｜双语控制台、业务服务与演示环境联调
+
+- **阶段与目标**　实施、测试与评审、交付。恢复演示访问和主分支发布，确保双语页面在同一地址调用真实业务接口。
+- **用户指导**　先询问项目进度，再要求解决已发现的问题。用户指定应用运行在实验室环境，云服务器负责入口，授权通过一个独立分支发起评审，并暂缓报告及成员资料整理。
+- **工具与产出**　Codex 检查了启动过程、进程锁、数据库目录、反向连接、GitHub Actions 和前端调用。采用同一 WildFly 的两个独立 WAR 和隔离数据库。根 Compose、浏览器业务测试与交付接收端共用这组应用，保留原有库存接口。
+- **验证与决定**　发现运行环境重建后应用、接收器和连接会话均已退出。备份后恢复服务，主分支 [50129879240](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50129879240) 重跑成功。远端 25 项平台单元测试、12 项业务单元测试，以及 6 项发布测试、3 项双语测试通过。两个 WAR 已在演示环境通过就绪检查。团队评审待完成。
+- **证据**　`deploy/business.cli`、`scripts/integration.sh`、`scripts/browser/flow.cjs`、`deploy/demo/test_delivery.py`。浏览器演练、CI 结果及提交快照待补充。

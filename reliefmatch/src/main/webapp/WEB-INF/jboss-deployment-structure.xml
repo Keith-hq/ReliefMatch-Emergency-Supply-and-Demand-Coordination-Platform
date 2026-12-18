@@ -1,0 +1,8 @@
+<jboss-deployment-structure xmlns="urn:jboss:deployment-structure:1.3">
+  <!-- ROOT owns the server-wide /openapi endpoint. This WAR ships its own contract. -->
+  <deployment>
+    <exclude-subsystems>
+      <subsystem name="microprofile-openapi-smallrye"/>
+    </exclude-subsystems>
+  </deployment>
+</jboss-deployment-structure>

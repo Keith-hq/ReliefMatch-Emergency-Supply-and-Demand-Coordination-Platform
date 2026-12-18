@@ -1,8 +1,9 @@
 (() => {
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const localToday = new Date();
-  const today = `${localToday.getFullYear()}-${String(localToday.getMonth()+1).padStart(2,'0')}-${String(localToday.getDate()).padStart(2,'0')}`;
+  const shanghaiDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'});
+  const today = () => shanghaiDate.format(new Date());
+  const available = batch => batch.remainingQuantity > 0 && batch.expiryDate >= today();
   const languageKey = 'reliefmatch-language';
   const tokenKey = 'reliefmatch-access-token';
   function readLanguage() {
@@ -32,7 +33,7 @@
   const regionName = region => label(regionKeys, region);
   const urgencyKey = level => level === 3 ? 'urgent' : level === 2 ? 'high' : 'standard';
   const unreadCount = () => state.notices.filter(notice => notice.unread).length;
-  const userName = () => state.user.role === 'COORDINATOR' ? t('coordinatorName') : state.user.username;
+  const userName = () => state.user.username;
 
   function setLanguage(language) {
     if (!['en', 'zh'].includes(language) || language === state.language) return;
@@ -126,6 +127,8 @@
   }
   function normalizeRole(role) { return ({SHELTER:'SITE',SUPPLIER:'PROVIDER'})[role] || role; }
   function expireSession() {
+    closeModal();
+    state.page = 'overview';
     state.user = null;
     state.accessToken = '';
     state.supplies = [];
@@ -156,7 +159,7 @@
     return {...row, demand:row.demandId, status:row.status === 'PENDING_DELIVERY' ? 'PENDING' : row.status, category:demand?.category || supply?.category || 'UNKNOWN', unit:demand?.unit || supply?.unit || 'UNKNOWN', destination:demand?.organization || state.user?.organizationId, updated:row.createdAt};
   }
   const unitByCategory = {WATER:'BOX',FOOD:'PACK',BLANKET:'PIECE'};
-  const mapNotice = row => ({...row, unread:!row.readAt, type:row.status === 'DELIVERED' ? 'success' : row.status === 'CANCELLED' ? 'critical' : 'info', title:row.status === 'DELIVERED' ? 'noticeDelivered' : row.status === 'CANCELLED' ? 'noticeCancelled' : row.status === 'IN_TRANSIT' ? 'noticeInTransit' : 'noticeAllocation', body:'noticeStatusBody', params:{category:categoryName(row.category),quantity:quantity(row.quantity,unitByCategory[row.category]),status:statusLabel(row.status)}, time:row.occurredAt});
+  const mapNotice = row => ({...row, unread:!row.readAt, type:row.status === 'DELIVERED' ? 'success' : row.status === 'CANCELLED' ? 'critical' : 'info', title:row.status === 'DELIVERED' ? 'noticeDelivered' : row.status === 'CANCELLED' ? 'noticeCancelled' : row.status === 'IN_TRANSIT' ? 'noticeInTransit' : 'noticeAllocation', body:'noticeStatusBody', time:row.occurredAt});
 
   async function refreshWorkspace() {
     const user = state.user;
@@ -183,7 +186,9 @@
     return failures.length === 0;
   }
 
-  function renderNav() { const nav = $('#main-nav'); nav.innerHTML = (navByRole[state.user.role] || navByRole.COORDINATOR).map(([page,label,ico]) => `<button class="nav-item ${state.page === page ? 'active' : ''}" data-page="${page}"${state.page === page ? ' aria-current="page"' : ''}>${icon(ico)}<span class="nav-label">${h(label)}</span>${page === 'notifications' && unreadCount() ? `<span class="nav-count">${number(unreadCount())}</span>` : ''}</button>`).join(''); $$('.nav-item', nav).forEach(button => button.addEventListener('click', () => { state.page = button.dataset.page; setNavOpen(false); renderNav(); renderPage(); $('#page-heading').focus({preventScroll:true}); if (state.page === 'recommendations') refreshRecommendations(); })); }
+  function renderNav() { const nav = $('#main-nav'); nav.innerHTML = (navByRole[state.user.role] || navByRole.COORDINATOR).map(([page,label,ico]) => `<button class="nav-item ${state.page === page ? 'active' : ''}" data-page="${page}"${state.page === page ? ' aria-current="page"' : ''}>${icon(ico)}<span class="nav-label">${h(label)}</span>${page === 'notifications' && unreadCount() ? `<span class="nav-count">${number(unreadCount())}</span>` : ''}</button>`).join(''); $$('.nav-item', nav).forEach(button => button.addEventListener('click', () => { state.page = button.dataset.page; setNavOpen(false); renderNav(); renderPage(); $('#page-heading').focus({preventScroll:true}); if (state.page === 'recommendations') refreshRecommendations();
+      if (state.page === 'notifications') refreshWorkspace();
+    })); }
   function renderChrome() {
     $('#user-name').textContent = userName();
     $('#user-role').textContent = t(roleMessage());
@@ -195,7 +200,7 @@
     $('#login-screen').classList.add('hidden');
     $('#workspace').classList.remove('hidden');
     $('#demo-banner').classList.toggle('hidden', !state.demo);
-    $('#user-avatar').textContent = initials(state.user.role === 'COORDINATOR' ? 'Liu Hongming' : state.user.username);
+    $('#user-avatar').textContent = initials(userName());
     renderChrome();
     renderNav();
     renderPage();
@@ -226,15 +231,15 @@
     return (navByRole[state.user?.role] || navByRole.COORDINATOR).find(([page]) => page === state.page)?.[1] || state.page;
   }
   function statCard(value, label, ico, trend, tone = '') { return `<div class="stat-card"><div class="stat-icon ${tone}">${icon(ico)}</div><div class="stat-value">${value}</div><div class="stat-name">${h(label)}</div>${trend ? `<div class="stat-trend">${trend}</div>` : ''}</div>`; }
-  function noticeBody({body, params}) {
+  function noticeBody({body, params, category, quantity:count, status}) {
     if (body === 'noticeUrgentBody') return h(body, {...params, percent:percent(params.percent), site:organizationName(params.site)});
     if (body === 'noticeAllocationBody') return h(body, {quantity:quantity(params.quantity,params.unit), site:organizationName(params.site)});
-    if (body === 'noticeStatusBody') return h(body, params);
+    if (body === 'noticeStatusBody') return h(body, {category:categoryName(category),quantity:quantity(count,unitByCategory[category]),status:statusLabel(status)});
     return h(body, {depot:organizationName(params.depot), count:number(params.count)});
   }
 
   function renderOverview() {
-    const supplies = visibleSupplies();
+    const supplies = visibleSupplies().filter(available);
     const demands = visibleDemands();
     const open = demands.filter(d => d.totalQuantity > d.allocatedQuantity);
     const inventory = supplies.reduce((total,supply) => total + supply.remainingQuantity,0);
@@ -253,21 +258,22 @@
       : `<button class="primary-button" data-action="new-demand">${icon('i-plus')} ${h('newDemand')}</button>`;
     return pageHeader(pageName(),primaryAction) + `<div class="dashboard-grid">${statCard(number(open.length),'openRequests','i-pin',h('urgentOpen',{count:number(urgent.length)}))}${statCard(number(inventory),'unitsReady','i-box',h('depotCountValue',{count:number(depots)}))}${statCard(percent(coverageRate),'overallCoverage','i-spark')}${statCard(number(unreadCount()),'needsAttention','i-bell','','warn')}</div><div class="columns-2"><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('coordinationPulse')}</h2></div><button class="text-button" data-page-link="notifications">${h('viewAll')}</button></div><div class="activity-list">${state.notices.map(n=>`<div class="activity-item"><div class="activity-marker ${n.type==='critical'?'warn':''}">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div class="activity-copy"><strong>${h(n.title)}</strong><p>${noticeBody(n)}</p></div><div class="activity-time">${relativeTime(n.time)}</div></div>`).join('')}</div></section><section class="panel"><div class="panel-header"><h2 class="panel-title">${h('inventoryByCategory')}</h2></div><div class="category-bars">${categoryTotals.map(item=>`<div class="category-bar-row"><span>${h(categoryName(item.category))}</span><div class="mini-progress"><span class="${categoryClass(item.category)}" style="width:${item.available/maxCategoryQuantity*100}%"></span></div><strong>${number(item.available)}</strong></div>`).join('')}</div></section></div>`;
   }
-  function renderDemands() { const demands = visibleDemands(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' '+h('newDemand')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="demand-search" placeholder="${h('searchDemands')}" aria-label="${h('searchDemands')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('filters')}</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('request')}</th><th scope="col">${h('need')}</th><th scope="col">${h('urgency')}</th><th scope="col">${h('coverage')}</th><th scope="col">${h('state')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody id="demand-rows">${demands.map(d=>demandRow(d)).join('')}</tbody></table></div></section>`; }
-  function demandRow(d) { const cover = coverage(d); return `<tr><td><div class="item-name" id="demand-${escapeHtml(d.id)}"><span class="item-swatch ${categoryClass(d.category)}"></span>${escapeHtml(d.id)}<span class="muted">· ${escapeHtml(organizationName(d.organization))}</span></div><small class="muted">${formatDate(d.createdAt.slice(0,10))} · ${escapeHtml(regionName(d.region))}</small></td><td>${escapeHtml(categoryName(d.category))}<br><span class="muted">${number(d.allocatedQuantity)} / ${escapeHtml(quantity(d.totalQuantity,d.unit))}</span></td><td><span class="status-pill ${d.urgency===3?'danger':d.urgency===2?'warning':''}">${h(urgencyKey(d.urgency))}</span></td><td><div class="mini-progress"><span style="width:${cover}%"></span></div><small class="muted">${percent(cover)}</small></td><td><span class="status-pill ${cover===100?'success':'warning'}">${h(cover===100?'covered':'demandOpen')}</span></td><td><button class="text-button" data-demand-id="${d.id}" aria-describedby="demand-${escapeHtml(d.id)}">${h('openDetails')}</button></td></tr>`; }
-  function renderInventory() { const supplies = visibleSupplies(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-supply">'+icon('i-plus')+' '+h('registerBatch')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="inventory-search" placeholder="${h('searchInventory')}" aria-label="${h('searchInventory')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('availableOnly')}</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('batch')}</th><th scope="col">${h('depot')}</th><th scope="col">${h('available')}</th><th scope="col">${h('expiry')}</th><th scope="col">${h('readiness')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${supplies.map(s=>`<tr><td><div class="item-name" id="supply-${escapeHtml(s.id)}"><span class="item-swatch ${categoryClass(s.category)}"></span>${escapeHtml(categoryName(s.category))}</div><small class="muted">#${escapeHtml(s.id)} · ${escapeHtml(unitName(s.unit))}</small></td><td>${escapeHtml(organizationName(s.organization))}<br><small class="muted">${escapeHtml(regionName(s.region))}</small></td><td><strong>${number(s.remainingQuantity)}</strong> <span class="muted">/ ${number(s.initialQuantity)}</span></td><td><span class="status-pill ${s.expiryDate <= today?'warning':''}">${formatDate(s.expiryDate)}</span></td><td><div class="mini-progress"><span style="width:${Math.round(s.remainingQuantity/s.initialQuantity*100)}%"></span></div><small class="muted">${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</small></td><td><button class="text-button" data-supply-id="${escapeHtml(s.id)}" aria-describedby="supply-${escapeHtml(s.id)}">${h('details')}</button></td></tr>`).join('')}</tbody></table></div></section>`; }
+  function renderDemands() { const demands = visibleDemands(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' '+h('newDemand')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="demand-search" placeholder="${h('searchDemands')}" aria-label="${h('searchDemands')}"></div><select class="select-input compact" data-filter aria-label="${h('urgency')}"><option value="">${h('allPriorities')}</option>${[3,2,1].map(n=>`<option value="${n}">${h(urgencyKey(n))}</option>`).join('')}</select></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('request')}</th><th scope="col">${h('need')}</th><th scope="col">${h('urgency')}</th><th scope="col">${h('coverage')}</th><th scope="col">${h('state')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody id="demand-rows">${demands.map(d=>demandRow(d)).join('')}</tbody></table></div></section>`; }
+  function demandRow(d) { const cover = coverage(d); return `<tr data-value="${d.urgency}"><td><div class="item-name" id="demand-${escapeHtml(d.id)}"><span class="item-swatch ${categoryClass(d.category)}"></span>${escapeHtml(d.id)}<span class="muted">· ${escapeHtml(organizationName(d.organization))}</span></div><small class="muted">${formatDate(d.createdAt.slice(0,10))} · ${escapeHtml(regionName(d.region))}</small></td><td>${escapeHtml(categoryName(d.category))}<br><span class="muted">${number(d.allocatedQuantity)} / ${escapeHtml(quantity(d.totalQuantity,d.unit))}</span></td><td><span class="status-pill ${d.urgency===3?'danger':d.urgency===2?'warning':''}">${h(urgencyKey(d.urgency))}</span></td><td><div class="mini-progress"><span style="width:${cover}%"></span></div><small class="muted">${percent(cover)}</small></td><td><span class="status-pill ${cover===100?'success':'warning'}">${h(cover===100?'covered':'demandOpen')}</span></td><td><button class="text-button" data-demand-id="${d.id}" aria-describedby="demand-${escapeHtml(d.id)}">${h('openDetails')}</button></td></tr>`; }
+  function renderInventory() { const supplies = visibleSupplies(); return pageHeader(pageName(),state.user.role==='PROVIDER'?'<button class="primary-button" data-action="new-supply">'+icon('i-plus')+' '+h('registerBatch')+'</button>':'') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="inventory-search" placeholder="${h('searchInventory')}" aria-label="${h('searchInventory')}"></div><label class="filter-button"><input type="checkbox" data-filter value="available"> ${h('availableOnly')}</label></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('batch')}</th><th scope="col">${h('depot')}</th><th scope="col">${h('available')}</th><th scope="col">${h('expiry')}</th><th scope="col">${h('readiness')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${supplies.map(s=>`<tr data-value="${available(s)?'available':''}"><td><div class="item-name" id="supply-${escapeHtml(s.id)}"><span class="item-swatch ${categoryClass(s.category)}"></span>${escapeHtml(categoryName(s.category))}</div><small class="muted">#${escapeHtml(s.id)} · ${escapeHtml(unitName(s.unit))}</small></td><td>${escapeHtml(organizationName(s.organization))}<br><small class="muted">${escapeHtml(regionName(s.region))}</small></td><td><strong>${number(s.remainingQuantity)}</strong> <span class="muted">/ ${number(s.initialQuantity)}</span></td><td><span class="status-pill ${s.expiryDate < today()?'warning':''}">${formatDate(s.expiryDate)}</span></td><td><div class="mini-progress"><span style="width:${Math.round(s.remainingQuantity/s.initialQuantity*100)}%"></span></div><small class="muted">${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</small></td><td><button class="text-button" data-supply-id="${escapeHtml(s.id)}" aria-describedby="supply-${escapeHtml(s.id)}">${h('details')}</button></td></tr>`).join('')}</tbody></table></div></section>`; }
   function renderRecommendations() {
     const result = state.comparison?.[state.compareMode === 'balanced' ? 'balanced' : 'urgencyFirst'];
     const options = [['balanced','balanced'],['urgency','urgencyFirst']];
     const choices = `<fieldset class="weight-options"><legend>${h('weightPreset')}</legend><div class="choice-grid">${options.map(([value,key])=>`<label class="choice-option"><input type="radio" name="weight-mode" value="${value}" ${state.compareMode === value ? 'checked' : ''}><span>${h(key)}</span></label>`).join('')}</div></fieldset>`;
     if (!result) return pageHeader(pageName()) + `<section class="panel">${choices}<p class="muted">${h(state.recommendationLoading ? 'loading' : 'recommendationUnavailable')}</p></section>`;
     const stats = result.categoryStats.map(item=>`<div class="stat-card"><div class="stat-value">${number(item.suggestedQuantity)} / ${number(item.unmetQuantity)}</div><div class="stat-name">${h('categoryCoverage',{category:categoryName(item.category),unit:unitName(item.unit)})}</div><div class="stat-trend">${h('weightedCoverage',{score:number(item.weightedCoverageScore)})}</div></div>`).join('');
-    const rows = result.suggestions.map(item=>`<article class="panel match-panel"><header class="match-header"><div><h2>${h('matchFor',{id:item.demandId,category:categoryName(state.demands.find(d=>d.id===item.demandId)?.category || 'UNKNOWN'),site:organizationName(state.demands.find(d=>d.id===item.demandId)?.organization || '')})}</h2><p>${h('batchAtDepot',{depot:organizationName(state.supplies.find(s=>s.id===item.supplyBatchId)?.organization || ''),id:item.supplyBatchId})}</p></div><span class="status-pill success">${h('recommended')}</span></header><dl class="match-summary"><div><dt>${h('recommended')}</dt><dd>${number(item.quantity)}</dd></div><div><dt>${h('score')}</dt><dd>${number(item.score.displayedTotal ?? item.score.total)}</dd></div><div><dt>${h('factor')}</dt><dd>${number(item.score.urgency)} · ${number(item.score.expiry)} · ${number(item.score.distance)}</dd></div></dl><div class="form-actions"><button type="button" class="primary-button" data-action="confirm-allocation" data-demand-id="${escapeHtml(item.demandId)}" data-supply-id="${escapeHtml(item.supplyBatchId)}" data-quantity="${item.quantity}">${h(state.compareMode === 'balanced' ? 'confirmBalanced' : 'confirmUrgency')}</button></div></article>`).join('');
+    const rows = result.suggestions.map(item=>`<article class="panel match-panel"><header class="match-header"><div><h2>${h('matchFor',{id:item.demandId,category:categoryName(state.demands.find(d=>d.id===item.demandId)?.category || 'UNKNOWN'),site:organizationName(state.demands.find(d=>d.id===item.demandId)?.organization || '')})}</h2><p>${h('batchAtDepot',{depot:organizationName(state.supplies.find(s=>s.id===item.supplyBatchId)?.organization || ''),id:item.supplyBatchId})}</p></div><span class="status-pill success">${h('recommended')}</span></header><dl class="match-summary"><div><dt>${h('recommended')}</dt><dd>${number(item.quantity)}</dd></div><div><dt>${h('score')}</dt><dd>${Number(item.score.total).toLocaleString(locale(), {maximumFractionDigits:2})}</dd></div><div><dt>${h('factor')}</dt><dd>${number(item.score.urgency)} · ${number(item.score.expiry)} · ${number(item.score.distance)}</dd></div></dl><div class="form-actions"><button type="button" class="primary-button" data-action="confirm-allocation" data-demand-id="${escapeHtml(item.demandId)}" data-supply-id="${escapeHtml(item.supplyBatchId)}" data-quantity="${item.quantity}">${h(state.compareMode === 'balanced' ? 'confirmBalanced' : 'confirmUrgency')}</button></div></article>`).join('');
     return pageHeader(pageName()) + choices + `<div class="dashboard-grid">${stats || `<div class="panel">${h('noRecommendations')}</div>`}</div><section class="recommendation-layout">${rows || `<div class="panel">${h('noRecommendations')}</div>`}</section>`;
   }
   async function refreshRecommendations() {
     const user = state.user;
     if (!user || user.role !== 'COORDINATOR' || state.recommendationLoading) return;
+    state.comparison = null;
     state.recommendationLoading = true;
     if (state.page === 'recommendations') renderPage();
     try {
@@ -276,7 +282,7 @@
     } catch { if (state.user === user && state.page === 'recommendations') toast('recommendationUnavailable'); }
     finally { state.recommendationLoading = false; if (state.user === user && state.page === 'recommendations') renderPage(); }
   }
-  function renderAllocations() { return pageHeader(pageName(),state.user.role==='COORDINATOR'?'<button class="primary-button" data-page-link="recommendations">'+icon('i-spark')+' '+h('openRecommendations')+'</button>':'') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" placeholder="${h('searchAllocations')}" aria-label="${h('searchAllocations')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('allStates')}</button></div><table class="data-table"><thead><tr><th scope="col">${h('allocation')}</th><th scope="col">${h('destination')}</th><th scope="col">${h('quantity')}</th><th scope="col">${h('status')}</th><th scope="col">${h('updated')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${state.allocations.map(a=>`<tr><td><div class="item-name" id="allocation-${escapeHtml(a.id)}">${escapeHtml(a.id)}</div><small class="muted">${escapeHtml(a.demand)} · ${escapeHtml(categoryName(a.category))}</small></td><td>${escapeHtml(organizationName(a.destination))}</td><td>${escapeHtml(quantity(a.quantity,a.unit))}</td><td><span class="status-pill ${a.status==='DELIVERED'?'success':a.status==='CANCELLED'?'danger':'warning'}">${statusLabel(a.status)}</span></td><td class="muted">${relativeTime(a.updated)}</td><td><button class="text-button" data-allocation-id="${escapeHtml(a.id)}" aria-describedby="allocation-${escapeHtml(a.id)}">${h('openDetails')}</button>${state.user.role==='COORDINATOR'&&['PENDING','IN_TRANSIT'].includes(a.status)?` <select class="select-input compact" data-status-for="${escapeHtml(a.id)}" aria-label="${h('updateStatus')}"><option value="${a.status==='PENDING'?'IN_TRANSIT':'DELIVERED'}">${h(a.status==='PENDING'?'inTransit':'delivered')}</option><option value="CANCELLED">${h('cancel')}</option></select><button class="text-button" data-update-allocation="${escapeHtml(a.id)}">${h('save')}</button>`:''}</td></tr>`).join('')}</tbody></table></section>`; }
+  function renderAllocations() { return pageHeader(pageName(),state.user.role==='COORDINATOR'?'<button class="primary-button" data-page-link="recommendations">'+icon('i-spark')+' '+h('openRecommendations')+'</button>':'') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" placeholder="${h('searchAllocations')}" aria-label="${h('searchAllocations')}"></div><select class="select-input compact" data-filter aria-label="${h('status')}"><option value="">${h('allStates')}</option>${['PENDING','IN_TRANSIT','DELIVERED','CANCELLED'].map(status=>`<option value="${status}">${statusLabel(status)}</option>`).join('')}</select></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('allocation')}</th><th scope="col">${h('destination')}</th><th scope="col">${h('quantity')}</th><th scope="col">${h('status')}</th><th scope="col">${h('updated')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${state.allocations.map(a=>`<tr data-value="${escapeHtml(a.status)}"><td><div class="item-name" id="allocation-${escapeHtml(a.id)}">${escapeHtml(a.id)}</div><small class="muted">${escapeHtml(a.demand)} · ${escapeHtml(categoryName(a.category))}</small></td><td>${escapeHtml(organizationName(a.destination))}</td><td>${escapeHtml(quantity(a.quantity,a.unit))}</td><td><span class="status-pill ${a.status==='DELIVERED'?'success':a.status==='CANCELLED'?'danger':'warning'}">${statusLabel(a.status)}</span></td><td class="muted">${relativeTime(a.updated)}</td><td><button class="text-button" data-allocation-id="${escapeHtml(a.id)}" aria-describedby="allocation-${escapeHtml(a.id)}">${h('openDetails')}</button>${state.user.role==='COORDINATOR'&&['PENDING','IN_TRANSIT'].includes(a.status)?` <select class="select-input compact" data-status-for="${escapeHtml(a.id)}" aria-label="${h('updateStatus')}"><option value="${a.status==='PENDING'?'IN_TRANSIT':'DELIVERED'}">${h(a.status==='PENDING'?'inTransit':'delivered')}</option><option value="CANCELLED">${h('cancel')}</option></select><button class="text-button" data-update-allocation="${escapeHtml(a.id)}">${h('save')}</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>`; }
   function renderNotifications() { return pageHeader(pageName(),`<button class="secondary-button" data-action="mark-read" ${unreadCount()?'':'disabled'}>${h('markAllRead')}</button>`) + `<section class="panel"><div class="panel-header"><h2 class="panel-title">${h('unreadCount',{count:number(unreadCount())})}</h2></div><div class="notice-list">${state.notices.map(n=>`<article class="notice-card ${n.unread?'unread':''}"><div class="notice-icon">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div><strong>${h(n.title)}</strong><p>${noticeBody(n)}</p><time>${relativeTime(n.time)}</time>${n.unread?`<button class="text-button" data-read-notice="${n.id}">${h('markRead')}</button>`:''}</div></article>`).join('')}</div></section>`; }
   function renderSettings() {
     const options = [['en','en','English'], ['zh','zh-CN','简体中文']];
@@ -297,14 +303,26 @@
   }
   function bindPageActions() {
     $$('[data-page-link]').forEach(el => el.addEventListener('click', () => { state.page = el.dataset.pageLink; renderNav(); renderPage(); if (state.page === 'recommendations') refreshRecommendations(); }));
-    $$('[data-action]').forEach(el => el.addEventListener('click', () => handleAction(el.dataset.action,el)));
+    $$('[data-action]', $('#page-content')).forEach(el => el.addEventListener('click', () => handleAction(el.dataset.action,el)));
     $$('.data-table [data-demand-id]').forEach(el => el.addEventListener('click', () => openDemand(el.dataset.demandId)));
     $$('.data-table [data-supply-id]').forEach(el => el.addEventListener('click', () => openSupply(el.dataset.supplyId)));
     $$('.data-table [data-allocation-id]').forEach(el => el.addEventListener('click', () => openAllocation(el.dataset.allocationId)));
     $$('[data-update-allocation]').forEach(button => button.addEventListener('click', () => updateAllocation(button.dataset.updateAllocation)));
     $$('[data-read-notice]').forEach(button => button.addEventListener('click', () => markNoticeRead(button.dataset.readNotice)));
-    const search = $('#demand-search');
-    if (search) search.addEventListener('input', () => { const term = search.value.toLowerCase(); $$('#demand-rows tr').forEach(row => row.classList.toggle('hidden', !row.textContent.toLowerCase().includes(term))); });
+    const search = $('.table-toolbar input.text-input');
+    const filter = $('.table-toolbar [data-filter]');
+    if (search && filter) {
+      const update = () => {
+        const term = search.value.trim().toLowerCase();
+        const choice = filter.type === 'checkbox' && !filter.checked ? '' : filter.value;
+        $$('.data-table tbody tr').forEach(row => {
+          const matches = row.textContent.toLowerCase().includes(term) && (!choice || row.dataset.value === choice);
+          row.classList.toggle('hidden', !matches);
+        });
+      };
+      search.addEventListener('input', update);
+      filter.addEventListener('change', update);
+    }
   }
   async function updateAllocation(id, requestedStatus) {
     const status = requestedStatus || $(`[data-status-for="${CSS.escape(id)}"]`)?.value;
@@ -316,7 +334,7 @@
     try { await api(`notifications/${encodeURIComponent(id)}/read`,{method:'PATCH'}); await refreshWorkspace(); }
     catch { toast('saveFailed','operationFailedBody','error'); }
   }
-  function openDemand(id) { const d = state.demands.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">${h('requestRef',{id:d.id})}</div><h2>${h('demandDetailTitle',{category:categoryName(d.category),site:organizationName(d.organization)})}</h2><p class="muted">${escapeHtml(regionName(d.region))} · ${h('createdDate',{date:formatDate(d.createdAt)})}</p><div class="modal-stat-grid"><div><b>${number(d.totalQuantity-d.allocatedQuantity)}</b><span>${h('stillNeeded')}</span></div><div><b>${d.urgency}/3</b><span>${h('urgencyLevel')}</span></div><div><b>${percent(coverage(d))}</b><span>${h('coveredLabel')}</span></div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button><button class="primary-button" data-action="recommend-from-modal">${h('findMatch')} ${icon('i-arrow')}</button></div>`); }
+  function openDemand(id) { const d = state.demands.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">${h('requestRef',{id:d.id})}</div><h2>${h('demandDetailTitle',{category:categoryName(d.category),site:organizationName(d.organization)})}</h2><p class="muted">${escapeHtml(regionName(d.region))} · ${h('createdDate',{date:formatDate(d.createdAt)})}</p><div class="modal-stat-grid"><div><b>${number(d.totalQuantity-d.allocatedQuantity)}</b><span>${h('stillNeeded')}</span></div><div><b>${d.urgency}/3</b><span>${h('urgencyLevel')}</span></div><div><b>${percent(coverage(d))}</b><span>${h('coveredLabel')}</span></div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button>${state.user.role==='COORDINATOR'?`<button class="primary-button" data-action="recommend-from-modal">${h('findMatch')} ${icon('i-arrow')}</button>`:''}</div>`); }
   function openSupply(id) { const s = state.supplies.find(x=>String(x.id)===String(id)); showModal(`<div class="modal-eyebrow">${h('batchRef',{id:s.id})}</div><h2>${escapeHtml(categoryName(s.category))}</h2><p class="muted">${escapeHtml(organizationName(s.organization))} · ${escapeHtml(regionName(s.region))}</p><div class="modal-stat-grid"><div><b>${number(s.remainingQuantity)}</b><span>${h('availableUnits')}</span></div><div><b>${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</b><span>${h('remaining')}</span></div><div><b>${formatDate(s.expiryDate,true)}</b><span>${h('expiryDate')}</span></div></div><div class="modal-actions"><button class="primary-button" data-close-modal>${h('done')}</button></div>`); }
   function openAllocation(id) {
     const allocation = state.allocations.find(item=>item.id===id);
@@ -363,13 +381,13 @@
   function showForm(type) {
     const demand = type === 'demand';
     const destination = demand && state.user.role === 'COORDINATOR' ? `<label class="field-label" for="modal-organization">${h('destination')}</label><select class="select-input" id="modal-organization" name="organizationId"><option value="shelter-01">${h('demoShelter')}</option></select>` : '';
-    showModal(`<h2>${h(demand?'newDemand':'registerBatch')}</h2><form id="modal-form" novalidate>${destination}<label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category"><option value="WATER">${h('water')}</option><option value="FOOD">${h('food')}</option><option value="BLANKET">${h('blanket')}</option></select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region"><option value="R1">${h('regionR1')}</option><option value="R2">${h('regionR2')}</option></select></div></div>${demand?`<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>`:`<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`);
+    showModal(`<h2>${h(demand?'newDemand':'registerBatch')}</h2><form id="modal-form" novalidate>${destination}<label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category"><option value="WATER">${h('water')}</option><option value="FOOD">${h('food')}</option><option value="BLANKET">${h('blanket')}</option></select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region"><option value="R1">${h('regionR1')}</option><option value="R2">${h('regionR2')}</option></select></div></div>${demand?`<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>`:`<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today()}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`);
     $('#modal-form').addEventListener('submit', async event => {
       event.preventDefault();
       const data = Object.fromEntries(new FormData(event.currentTarget));
       for (const input of $$('[aria-invalid="true"]',event.currentTarget)) { input.removeAttribute('aria-invalid'); document.getElementById(input.getAttribute('aria-describedby')).textContent = ''; }
       if (!Number.isInteger(Number(data.quantity)) || Number(data.quantity) < 1) return fieldError('modal-quantity','invalidQuantity');
-      if (!demand && (!data.expiryDate || data.expiryDate < today || $('#modal-expiryDate').validity.badInput || $('#modal-expiryDate').validity.rangeOverflow)) return fieldError('modal-expiryDate','invalidExpiry',{date:formatDate(today)});
+      if (!demand && (!data.expiryDate || data.expiryDate < today() || $('#modal-expiryDate').validity.badInput || $('#modal-expiryDate').validity.rangeOverflow)) return fieldError('modal-expiryDate','invalidExpiry',{date:formatDate(today())});
       const unit = data.category === 'WATER' ? 'BOX' : data.category === 'FOOD' ? 'PACK' : 'PIECE';
       const payload = demand ? {organizationId:data.organizationId,category:data.category,unit,quantity:Number(data.quantity),urgency:Number(data.urgency),region:data.region} : {category:data.category,unit,quantity:Number(data.quantity),expiryDate:data.expiryDate,region:data.region};
       const submitButton = event.submitter;
@@ -456,14 +474,19 @@
     if (button.disabled) return;
     button.disabled = true;
     button.setAttribute('aria-busy','true');
-    try { if (await refreshWorkspace()) toast('refreshed'); }
+    try {
+      if (await refreshWorkspace()) {
+        if (state.page === 'recommendations') await refreshRecommendations();
+        toast('refreshed');
+      }
+    }
     finally { button.disabled = false; button.removeAttribute('aria-busy'); }
   });
   $('#notification-button').addEventListener('click', async () => { state.page='notifications'; renderNav(); renderPage(); setNavOpen(false); $('#page-heading').focus({preventScroll:true}); await refreshWorkspace(); });
   $('#page-content').addEventListener('change', event => {
     const {name, value} = event.target;
     if (name === 'language') setLanguage(value);
-    if (name === 'weight-mode' && Object.hasOwn(weightProfiles,value)) {
+    if (name === 'weight-mode' && ['balanced','urgency'].includes(value)) {
       state.compareMode = value;
       renderPage();
       $(`input[name="weight-mode"][value="${value}"]`).focus({preventScroll:true});

@@ -19,14 +19,20 @@ jobs:
         run: |
           node --check src/main/webapp/app.js
           node --test scripts/check-i18n.mjs
-      - name: Build, run unit tests and exercise the Compose stack
+      - name: Prepare Java 21 and Chromium tests
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          npm ci --prefix scripts/browser --ignore-scripts --no-audit --no-fund
+          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Build, test both applications and exercise the browser
         run: ./scripts/integration.sh
         env:
           EXPORT_WAR: 'true'
+          CHECK_BROWSER: 'true'
       - name: Save the tested application
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: target/ROOT.war
+          path: target/reliefmatch-release.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -42,13 +48,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ROOT.war
+          name: reliefmatch-release.zip
           path: release
           skip-decompress: true
       - name: Check delivery package
         run: |
-          unzip -tq release/ROOT.war
-          sha256sum release/ROOT.war
+          unzip -tq release/reliefmatch-release.zip
+          sha256sum release/reliefmatch-release.zip
       - name: Deploy verified master to the demo server
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true'
         env:
@@ -63,7 +69,7 @@ jobs:
           printf '%s\n' "$PINNED_HOST" > "$keys/known_hosts"
           host=${PINNED_HOST%% *}
           unset DEPLOY_KEY PINNED_HOST
-          { printf '%s\n' "$GITHUB_RUN_ID"; cat release/ROOT.war; } |
+          { printf '%s\n' "$GITHUB_RUN_ID"; cat release/reliefmatch-release.zip; } |
             ssh -T -i "$keys/key" -o BatchMode=yes -o IdentitiesOnly=yes \
               -o ConnectTimeout=25 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
               -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$keys/known_hosts" \
