@@ -52,17 +52,21 @@ jobs:
       - name: Prepare the verified ReliefMatch host
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true'
         env:
-          DEPLOY_KEY: ${{ secrets.RELIEFMATCH_DEPLOY_KEY }}
+          PRECONFIGURE_KEY: ${{ secrets.RELIEFMATCH_PRECONFIGURE_KEY }}
           PINNED_HOST: ${{ secrets.RELIEFMATCH_KNOWN_HOST }}
         run: |
           set -euo pipefail
           umask 077
+          if [[ -z "$PRECONFIGURE_KEY" ]]; then
+            echo '::error::RELIEFMATCH_PRECONFIGURE_KEY is required. RELIEFMATCH_DEPLOY_KEY is restricted to verified artifact relay.'
+            exit 1
+          fi
           keys=$(mktemp -d)
           trap 'rm -r "$keys"' EXIT
-          printf '%s\n' "$DEPLOY_KEY" > "$keys/key"
+          printf '%s\n' "$PRECONFIGURE_KEY" > "$keys/key"
           printf '%s\n' "$PINNED_HOST" > "$keys/known_hosts"
           host=${PINNED_HOST%% *}
-          unset DEPLOY_KEY PINNED_HOST
+          unset PRECONFIGURE_KEY PINNED_HOST
           ssh -T -i "$keys/key" -o BatchMode=yes -o IdentitiesOnly=yes \
             -o ConnectTimeout=25 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$keys/known_hosts" \

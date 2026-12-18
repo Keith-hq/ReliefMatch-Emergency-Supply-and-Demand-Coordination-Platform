@@ -372,9 +372,21 @@
 - **阶段**：实施、测试与评审、交付。
 - **目标**：黄奇要求不跳过部署步骤，执行 `reliefmatch_v2` schema、WildFly 数据源和 `ReliefMatchEvents` 队列预配置，并完成线上版本切换。
 - **工具或模型**：Codex GPT-6、PowerShell、Git、GitHub Actions、OpenSSH；具体线上主机凭据不写入记录。
-- **关键交互**：检查发现仓库变量 `RELIEFMATCH_DEPLOY_ENABLED=true`，`RELIEFMATCH_HOST_PREPARED` 尚未设置，因此原 delivery 步骤会跳过。历史本地 SSH 地址 `192.168.15.129` 当前连接超时，已知公网地址的旧主机密钥不匹配且本地密钥未获授权，不能据此假定线上主机可直接操作。决定把预配置放入验证通过后的 GitHub Actions `preconfigure` 作业，由现有固定部署密钥和 pinned host 执行。
+- **关键交互**：检查发现仓库变量 `RELIEFMATCH_DEPLOY_ENABLED=true`，`RELIEFMATCH_HOST_PREPARED` 尚未设置，因此原 delivery 步骤会跳过。历史本地 SSH 地址 `192.168.15.129` 当前连接超时。最初计划在验证通过后用现有部署 key 执行预配置；实际 Actions 验证证明该 key 限制为制品 relay，因此已按后续诊断改为要求独立主机管理 key。
 - **AI 贡献与产出**：新增 [deploy/prepare-online.sh](deploy/prepare-online.sh)，幂等创建 `reliefmatch_v2` schema，检查或添加 `ReliefMatchV2DS`、`ReliefMatchJpaDS` 和 `ReliefMatchEvents`，必要时 reload WildFly，并等待 root/context readiness。更新 [.github/workflows/verify.yml](.github/workflows/verify.yml)，让 `preconfigure` 在 `verify` 成功后运行，delivery 依赖其成功结果，移除未设置 `RELIEFMATCH_HOST_PREPARED` 导致的静默跳过。更新 [README.md](README.md) 说明新的发布门槛。
 - **团队决定及原因**：保留 `RELIEFMATCH_DEPLOY_ENABLED` 作为人工发布开关。预配置失败时继续阻断版本切换，避免把未验证的 schema 或 WildFly 配置带入线上。脚本不打印数据库密码、部署密钥或其他凭据。
 - **审查与验证**：PowerShell 中用 Git Bash `bash -n deploy/prepare-online.sh` 通过，`git diff --check` 通过，Python YAML 解析通过。线上 schema、数据源、队列及新 WAR 尚未由 Actions 执行，待本次推送后的工作流结果确认。
 - **证据与提交**：待提交并推送；运行链接、主机预配置输出、部署摘要和线上 readiness 待补充。当前工作区没有可公开记录的线上凭据。
 - **待办**：推送后检查 `verify`、`preconfigure` 和 `delivery` 作业。若预配置报告远端账户无 shell、数据库权限或 WildFly CLI 权限，需由主机运维提供相应权限后重跑。
+
+### 2026-12-18｜线上预配置访问路径诊断
+
+- **阶段**：交付、测试与评审。
+- **目标**：黄奇要求执行线上 schema、WildFly 数据源和队列预配置，且不跳过版本发布步骤。
+- **工具或模型**：Codex GPT-6、PowerShell、Git、GitHub Actions REST API、OpenSSH。读取了李胤龙提供的课程组联调指南，并只检查演示账号文件的字段名。指南作为环境背景材料核对，账号密码未输出或使用。
+- **关键交互**：指南说明当前公网健康接口为 `/api/health`，队列名为 `AllocationEvents`。本地只读 GET 返回旧版健康状态，不能证明第二阶段 ReliefMatch 已上线。仓库中 `RELIEFMATCH_DEPLOY_ENABLED=true`；现有部署 key 名为 `RELIEFMATCH_DEPLOY_KEY`，用于受限的 artifact relay。用户要求完成部署，因此推送了在成功验证后执行预配置并依赖其成功结果的工作流改动。
+- **AI 贡献与产出**：新增 [deploy/prepare-online.sh](deploy/prepare-online.sh) 以幂等准备 `reliefmatch_v2` schema、两个数据源和 `ReliefMatchEvents` 队列，并等待 root readiness。Actions 运行 [50313021384](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50313021384) 中 `verify` 成功；预配置通过现有 key 返回 `Deployment rejected`，delivery 因依赖失败而跳过。复核后发现该 key 对应 `delivery.py relay` 强制命令，不能用于 shell。修正工作流为要求单独的 `RELIEFMATCH_PRECONFIGURE_KEY`，以免将 relay 权限扩大为主机管理权限。详细证据见[线上预配置诊断](docs/ai4se/evidence/2026-12-18-online-preconfigure-blocked.md)。
+- **团队决定及原因**：遵循黄奇“不要跳过部署步骤”的要求，保留预配置成功作为 WAR 切换前置条件。李胤龙指南中的演示账号只用于应用联调，不视为主机授权或数据库管理员凭据。
+- **审查与验证**：终端只读探测指南提供的公网健康 URL，得到 HTTP 200 和 `{"queue":"AllocationEvents","status":"UP"}`。历史 SSH 地址 `192.168.15.129` 超时；另一个旧 `known_hosts` 地址存在主机密钥变更并拒绝现有本地 key。没有对指南中的公网 HTTPS 地址尝试 SSH，因为没有该地址的已核实 SSH 主机密钥。GitHub 仓库 secret 名称列表确认无 `RELIEFMATCH_PRECONFIGURE_KEY`。`deploy/prepare-online.sh` 的 Bash 语法、工作流 YAML 解析和 `git diff --check` 通过。线上 schema、WildFly 资源及 WAR 均未切换。
+- **证据与提交**：工作流与幂等脚本提交 `7f750c2` 已推送。修正后的 workflow 和诊断记录待提交。没有保存任何密钥、密码或演示账号内容。
+- **待办**：需要由有主机管理权限的一方为仓库配置独立 `RELIEFMATCH_PRECONFIGURE_KEY`，或提供可用且获授权的主机维护通道。之后重跑完整 `master` 流程，核验预配置、WAR 健康切换及公开健康接口的队列/版本状态。
