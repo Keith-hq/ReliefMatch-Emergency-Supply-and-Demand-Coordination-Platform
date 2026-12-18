@@ -6,3 +6,8 @@ target/
 *.iml
 __pycache__/
 node_modules/
+
+# Private native deployment settings
+gateway.env
+gateway_key
+pinned_host

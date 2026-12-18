@@ -23,7 +23,8 @@ async function run() {
       if (status !== 204) return response.json();
     }
     async function login(role) {
-      const secret = process.env[role.toUpperCase() + '_DEMO_PASSWORD'] || process.env.DEMO_PASSWORD;
+      const prefix = role === 'coord' ? 'COORDINATOR' : role.toUpperCase();
+      const secret = process.env[prefix + '_DEMO_PASSWORD'] || process.env.DEMO_PASSWORD;
       if (!secret) throw Error('Missing demo credentials');
       await page.click(`[data-demo-user="${role}-demo"]`);
       await page.fill('#password', secret);

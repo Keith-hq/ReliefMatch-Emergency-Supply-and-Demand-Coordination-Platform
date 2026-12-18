@@ -47,7 +47,15 @@ docker compose exec -T business-db psql -XqAt -U postgres -d coordination \
     -c "SELECT count(*) FROM allocation WHERE status='DELIVERED'" | grep -Ex '[1-9][0-9]*'
 echo 'PASS delivered allocations survived container recreation'
 
-# Export the exact application that survived the restart check.
+differences=$(docker compose exec -T business-db psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d coordination \
+    < scripts/check-coordination.sql)
+if [[ -n "$differences" ]]; then
+    printf 'Inventory or demand imbalance (type, ID, stored, expected)\n%s\n' "$differences" >&2
+    exit 1
+fi
+echo 'PASS batch and demand counters match all active allocations'
+
+# Export the applications that survived the restart check.
 if [[ ${EXPORT_WAR:-} == true ]]; then
     mkdir -p target
     for war in ROOT.war reliefmatch.war; do
