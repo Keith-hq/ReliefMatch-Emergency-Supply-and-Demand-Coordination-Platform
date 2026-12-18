@@ -64,6 +64,9 @@ class ApplicationEndToEndIT {
 
         assertConcurrentLimit(coordinator,category+"_RACE",suffix);
         awaitNotifications(coordinator,shelter,supplier,category);
+
+        assertEquals(204,send("POST","/auth/logout",coordinator,null).statusCode());
+        assertEquals(401,send("GET","/auth/me",coordinator,null).statusCode());
     }
 
     private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
@@ -103,8 +106,8 @@ class ApplicationEndToEndIT {
         HttpResponse<String> response=send("POST",path,token,body.toString());assertEquals(201,response.statusCode(),response.body());return json(response.body());
     }
     private HttpResponse<String> send(String method,String path,String token,String body)throws Exception{
-        HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(api+path)).header("Content-Type","application/json");if(token!=null)builder.header("Authorization","Bearer "+token);
-        if(body==null)builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.method(method,HttpRequest.BodyPublishers.ofString(body));
+        HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(api+path));if(token!=null)builder.header("Authorization","Bearer "+token);
+        if(body==null)builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.header("Content-Type","application/json").method(method,HttpRequest.BodyPublishers.ofString(body));
         return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
     }
     private static JsonObject json(String body){

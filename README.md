@@ -4,6 +4,12 @@ CST3492 Assignment B · Emergency Supply and Demand Coordination Platform
 
 ReliefMatch uses simulated supplies and organisations for a classroom exercise. The Jakarta EE 10 application runs on WildFly 38.0.1.Final (Java 21). WildFly provides the JTA data source and an embedded ActiveMQ Artemis broker. PostgreSQL 16 holds the inventory and demo accounts.
 
+## Current coordination application
+
+The full application and its canonical bilingual console are in [`reliefmatch/`](reliefmatch/README.md). The console there uses the second-stage demand, recommendation, allocation, notification, and bearer-authentication APIs. Start it from that directory and open `http://localhost:8080/reliefmatch/`.
+
+The root Maven project is retained as the first-stage inventory API and is still used by the existing CI and deployment workflow. Its former console has been merged into `reliefmatch/` and is no longer packaged in the root WAR. The root service continues to expose its REST API and generated Swagger documentation.
+
 ## Run locally
 
 Use Docker Engine with BuildKit and Compose v2, a POSIX shell and OpenSSL. From the repository root run

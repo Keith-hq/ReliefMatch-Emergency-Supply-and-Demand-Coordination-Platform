@@ -14,6 +14,8 @@ The container build uses WildFly 42.0.1.Final on Java 21 with `standalone-full.x
 
 From this directory first run `mvn -B clean package`, then run `docker compose up --build -d --wait`. Check `docker compose ps` and `docker compose logs -f app`. Open [http://localhost:8080/reliefmatch](http://localhost:8080/reliefmatch). The readiness endpoint checks the live PostgreSQL datasource at [http://localhost:8080/reliefmatch/api/health/ready](http://localhost:8080/reliefmatch/api/health/ready). The demo clock defaults to the fixed date `2026-12-14` for reproducibility. Set `BUSINESS_DATE` to another ISO date when preparing a different exercise. The default should be updated when the course demonstration date changes.
 
+The browser application uses the bilingual coordination console from the first-stage project. English and Simplified Chinese are available from Settings. The console calls this application's bearer-token API for login, role-scoped data, recommendations, allocation updates, and notification read status. No page action substitutes local demo data for a server response.
+
 The application applies versioned SQL migrations on startup and inserts synthetic organizations, one demand and one supply batch. Demo accounts are `coord-demo`, `shelter-demo`, and `supplier-demo`. The local-only default password is `DemoOnly-Password-123!`. Override it on first database initialization with `DEMO_PASSWORD`. Do not use demo credentials or the Compose database password outside a local isolated demo. After changing `DEMO_PASSWORD`, remove the old demo database volume before first startup so existing account hashes are replaced.
 
 Log in with `POST /reliefmatch/api/auth/login` and a JSON body such as:
