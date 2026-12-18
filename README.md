@@ -94,7 +94,17 @@ The demo serves Swagger UI at `/docs/` and the API on the same HTTPS origin. Ask
 
 GitHub Actions runs the full `reliefmatch/` build, unit tests, Compose API/JMS checks and PostgreSQL/Artemis integration tests. It exports the tested `reliefmatch.war` bytes as `ROOT.war` for the existing receiver protocol. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, the repository variables `RELIEFMATCH_DEPLOY_ENABLED=true` and `RELIEFMATCH_HOST_PREPARED=true` enable SSH delivery. Set the host-prepared variable only after the isolated schema, WildFly data sources and queue are installed and the root-context readiness route has been checked. The gateway uses the dedicated key and pinned host entry in `RELIEFMATCH_DEPLOY_KEY` and `RELIEFMATCH_KNOWN_HOST`.
 
-The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
+The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. Copy [the systemd unit](deploy/demo/reliefmatch-receiver.service) to `/var/lib/reliefmatch-ci/reliefmatch-receiver.service` on the host so the loopback receiver stays available across SSH sessions and machine restarts. With the deployment account and directory shown in the unit, install and start it with:
+
+```sh
+sudo install -o root -g root -m 0644 /var/lib/reliefmatch-ci/reliefmatch-receiver.service /etc/systemd/system/reliefmatch-receiver.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now reliefmatch-receiver.service
+sudo systemctl status reliefmatch-receiver.service
+sudo ss -ltnp 'sport = :28764'
+```
+
+If the deploy job reports `ConnectionRefusedError` for `127.0.0.1:28764`, check `sudo systemctl status reliefmatch-receiver.service` and `sudo journalctl -u reliefmatch-receiver.service -n 100`. The receiver must be active on the same host where the forced SSH command runs. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
 
 The ReliefMatch WAR has no fixed context root. The local Compose file names it `reliefmatch.war`, which serves `/reliefmatch/`. The current demo receiver names the same tested bytes `ROOT.war`, which serves the console at `/`. The health API retains `/api/health` for the receiver's first rollout check and exposes `/api/health/ready` for database readiness.
 

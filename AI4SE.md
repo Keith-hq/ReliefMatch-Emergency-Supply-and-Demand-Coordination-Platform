@@ -343,3 +343,14 @@
 - **审查与验证**：本地 Compose 应用运行在 `http://localhost:8080/reliefmatch/`。HTML、CSS、主脚本、翻译脚本及 readiness 均返回 HTTP 200。终端流程覆盖协调员、站点、供应商登录和四类列表、两项角色拒绝、需求和批次创建、双权重推荐、分配创建与两个状态流转、库存和需求汇总刷新、JMS 通知已读、登出后旧 token 返回 401。另运行 `node --check reliefmatch/src/main/webapp/app.js` 及 `node --test scripts/check-i18n.mjs`，后三项词条测试全部通过。`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 完整通过，12 项单元测试和 8 项集成测试零失败、零错误、零跳过。BuildKit helper 镜像拉取失败后使用 classic builder，构建和验证成功。终端验证没有检查浏览器渲染、窄屏布局或真实点击与键盘操作。首次探测中测试脚本错误要求 API 提供 `gap` 字段，核对后确认接口返回 `quantity` 和 `allocated`，前端按此计算缺口，修正断言后流程通过。
 - **证据与提交**：流程及剩余范围见 [终端联调记录](docs/ai4se/evidence/2026-12-18-liu-console-cli-integration.md)。手动新增测试需求、批次和分配 ID 及持久化状态记于该证据文件。实现与证据提交为 `6a36b259105b7e86c26b19b2e45fa36d6fb06686124f8956db2acbde760ea8b2`，变更快照见 [6a36b25.patch](docs/ai4se/commits/6a36b25.patch)。本条记录和快照索引随后追加到 AI4SE 提交。改动尚未推送。根目录 GitHub Actions 仍自动部署第一阶段 WAR，直接推送本次删去根页面的改动会部署没有控制台的 `ROOT.war`。部署目标切换未在此任务中完成。
 - **待办**：如需发布整合后的应用，先由团队协调 `reliefmatch/` 的 CI、WAR 目标和演示主机运行环境，再推送到触发部署的分支。浏览器视觉与响应式验收仍待执行。当前协调员需求表单目标组织固定为唯一演示站点 `shelter-01`。
+
+### 2026-12-18｜检查 PR #2 发布失败并衔接双语前端 API
+
+- **阶段**：实施、测试与评审、交付诊断。
+- **目标与交互**：刘鸿铭指出 PR #2 合并后的 GitHub Actions 部署步骤报 `ConnectionRefusedError`，并继续推进此前讨论的双语前端与 `reliefmatch` API 联调。
+- **AI 贡献与产出**：核对 Actions 运行 [50106234836](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50106234836/job/154491826359) 和 `.github/workflows/verify.yml`、`deploy/demo/delivery.py`。错误出现在 SSH 远程 relay 连接演示主机回环端口 `127.0.0.1:28764`，该端口当时没有接收服务监听。前序构建、集成验证、制品下载与 WAR 校验通过；失败发生在服务器交付步骤。
+- **实施改动**：在 `src/main/webapp/app.js` 将登录、需求、库存、推荐、分配和通知读取/写入接到 `/reliefmatch/api`，保存并恢复 Bearer 会话，映射服务端角色、字段和状态，处理会话过期和刷新失败；移除登录后的演示数据回退，使用实时数据展示总览统计；补齐双语接口状态文案、演示账号名和分配状态操作。为通知量补足单位时按后端既有类别与单位约定映射，没有改动后端 API。更新 `src/main/webapp/index.html`、`app.css` 和 `i18n.js`。针对接收进程未常驻的问题，新增 `deploy/demo/reliefmatch-receiver.service` 并在 `README.md` 记录安装、开机启用、端口和日志检查步骤。该服务单元尚未安装到演示主机。
+- **团队决定及范围**：用户要求沿用双语前端并探讨前后端联调，随后明确要求推送。此次只推送 `integration/bilingual-reliefmatch-api` 分支，不创建新 PR 或合并到 `master`。部署失败的直接原因属于服务器运行状态，工作流没有启动远端接收服务的权限。当前 CI 只发布根项目 `ROOT.war`，不会构建或部署 `reliefmatch/` WAR；两个项目的数据表结构和数据源配置也不同，因此尚未证明其可在现有演示环境同源运行。
+- **审查与验证**：`node --check` 检查两个前端脚本通过；`node --test scripts/check-i18n.mjs` 的 3 项双语测试通过；使用 Python 3 执行 `python -m unittest discover -s deploy/demo -v` 的 4 项发布测试通过；`git diff --check` 通过。首次误用系统 Python 2.7 执行发布测试失败，随后用 Python 3 重跑通过。尝试构建 `reliefmatch/` 时发现本机仅有 Java 17 且未安装 Maven；该项目要求 Java 21，故 Java 编译与端到端联调未验证。工作区未运行容器集成，也未重跑 Actions。
+- **证据与提交**：联调界面和接收服务配置提交为 `eb3f4cf2505aef3577747adfc27f8257fd1ec7e625ffda276a12b483b32756ed`，变更快照见 [eb3f4cf.patch](docs/ai4se/commits/eb3f4cf.patch)。随后文档提交 `99eeaae668ee64debb27fba5f4db97058e13fa8b630e7203798ff600f917963c` 更新证据并与前一提交一并成功推送至 `origin/integration/bilingual-reliefmatch-api`。远端新分支已创建，本次未创建 PR。
+- **待办**：由演示主机运维恢复并持续运行 `delivery.py receive` 服务，确认回环端口 `28764` 已监听后再重跑失败任务。另需团队确认两套应用的发布和数据库隔离方案，再验证真实浏览器登录及业务写入。
