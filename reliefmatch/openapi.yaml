@@ -10,9 +10,12 @@ info:
 servers:
   - url: http://localhost:8080/reliefmatch
     description: Local Docker Compose server
+  - url: /
+    description: Classroom demo root context
 tags:
   - name: Health
   - name: Authentication
+  - name: Organizations
   - name: Demands
   - name: Supplies
   - name: Recommendations
@@ -30,6 +33,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+  /api/health:
+    get:
+      tags: [Health]
+      security: []
+      summary: Compatibility health check for the existing demo receiver
+      responses:
+        '200':
+          description: PostgreSQL is reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/health/ready:
     get:
       tags: [Health]
@@ -84,6 +101,23 @@ paths:
                 $ref: '#/components/schemas/UserView'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/organizations/shelters:
+    get:
+      tags: [Organizations]
+      summary: List shelter organizations for coordinator demand creation
+      responses:
+        '200':
+          description: Shelters ordered by name and identifier
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrganizationView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/demands:
     get:
       tags: [Demands]
@@ -430,6 +464,13 @@ components:
         username: { type: string }
         role: { type: string, enum: [SHELTER, SUPPLIER, COORDINATOR] }
         organizationId: { type: string, nullable: true }
+    OrganizationView:
+      type: object
+      required: [id, name, region]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 80 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        region: { type: string, minLength: 1, maxLength: 80 }
     DemandInput:
       type: object
       required: [category, unit, quantity, urgency, region]

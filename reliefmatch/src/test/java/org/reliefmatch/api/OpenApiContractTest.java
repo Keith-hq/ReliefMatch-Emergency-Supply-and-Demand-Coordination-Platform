@@ -16,6 +16,9 @@ class OpenApiContractTest {
         String source = Files.readString(contract, StandardCharsets.UTF_8);
         assertTrue(source.contains("openapi: 3.0.3"));
         assertTrue(source.contains("/api/auth/login:"));
+        assertTrue(source.contains("/api/health:"));
+        assertTrue(source.contains("/api/organizations/shelters:"));
+        assertTrue(source.contains("OrganizationView:"));
         assertTrue(source.contains("/api/demands:"));
         assertTrue(source.contains("/api/supplies:"));
         assertTrue(source.contains("/api/recommendations/preview:"));

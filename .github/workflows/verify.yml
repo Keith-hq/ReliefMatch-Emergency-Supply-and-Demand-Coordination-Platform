@@ -8,11 +8,18 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Java 21
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: reliefmatch/pom.xml
       - name: Check deployment rules and rollback
         run: python3 -m unittest discover -s deploy/demo -v
       - name: Check English and Chinese interface messages
@@ -20,13 +27,12 @@ jobs:
           node --check reliefmatch/src/main/webapp/app.js
           node --check reliefmatch/src/main/webapp/i18n.js
           node --test scripts/check-i18n.mjs
-      - name: Build, run unit tests and exercise the Compose stack
-        run: ./scripts/integration.sh
-        env:
-          EXPORT_WAR: 'true'
-      - name: Save the tested application
+      - name: Build, test and exercise the ReliefMatch Compose stack
+        run: bash ./scripts/verify-reliefmatch.sh
+      - name: Save the tested ReliefMatch application
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: ROOT.war
           path: target/ROOT.war
           archive: false
           if-no-files-found: error
@@ -51,7 +57,7 @@ jobs:
           unzip -tq release/ROOT.war
           sha256sum release/ROOT.war
       - name: Deploy verified master to the demo server
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true' && vars.RELIEFMATCH_HOST_PREPARED == 'true'
         env:
           DEPLOY_KEY: ${{ secrets.RELIEFMATCH_DEPLOY_KEY }}
           PINNED_HOST: ${{ secrets.RELIEFMATCH_KNOWN_HOST }}

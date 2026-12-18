@@ -8,7 +8,7 @@ ReliefMatch uses simulated supplies and organisations for a classroom exercise. 
 
 The full application and its canonical bilingual console are in [`reliefmatch/`](reliefmatch/README.md). The console there uses the second-stage demand, recommendation, allocation, notification, and bearer-authentication APIs. Start it from that directory and open `http://localhost:8080/reliefmatch/`.
 
-The root Maven project is retained as the first-stage inventory API and is still used by the existing CI and deployment workflow. Its former console has been merged into `reliefmatch/` and is no longer packaged in the root WAR. The root service continues to expose its REST API and generated Swagger documentation.
+The root Maven project is retained as the first-stage inventory API. CI and the demo release now build and test `reliefmatch/`. The tested second-stage WAR is passed to the existing receiver as `ROOT.war`, while the WAR itself selects its context from its deployment filename. The root service remains available for local first-stage work and is no longer the public demo release target.
 
 ## Run locally
 
@@ -77,7 +77,7 @@ Run `mvn clean verify` with Java 21 and Maven 3.9.9 for JUnit tests and the WAR.
 ./scripts/integration.sh
 ```
 
-The script uses a separate Compose project, an ephemeral loopback port and disposable volumes. It tests database constraints, real HTTP sessions, role and organisation isolation, registration, expiry, pagination and concurrent inserts. A temporary startup bean sends a uniquely tagged JMS message, receives that message and is undeployed. The test recreates both containers and checks the saved batch again. The exit handler removes only the test project. GitHub Actions runs these checks on pull requests and pushes to `master`.
+The root script uses a separate Compose project, an ephemeral loopback port and disposable volumes for first-stage API diagnostics. GitHub Actions uses `scripts/verify-reliefmatch.sh` for the active second-stage application.
 
 ## Demo checklist
 
@@ -92,8 +92,12 @@ The script uses a separate Compose project, an ephemeral loopback port and dispo
 
 The demo serves Swagger UI at `/docs/` and the API on the same HTTPS origin. Ask the operator for the address and a demo account. Use simulated data. Sign out and refresh the page after testing to clear the request editor.
 
-GitHub Actions builds the image, runs the integration suite, recreates the containers and exports the tested `ROOT.war`. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, the repository variable `RELIEFMATCH_DEPLOY_ENABLED=true` enables the SSH delivery step. The gateway uses the dedicated key and pinned host entry in `RELIEFMATCH_DEPLOY_KEY` and `RELIEFMATCH_KNOWN_HOST`.
+GitHub Actions runs the full `reliefmatch/` build, unit tests, Compose API/JMS checks and PostgreSQL/Artemis integration tests. It exports the tested `reliefmatch.war` bytes as `ROOT.war` for the existing receiver protocol. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, the repository variables `RELIEFMATCH_DEPLOY_ENABLED=true` and `RELIEFMATCH_HOST_PREPARED=true` enable SSH delivery. Set the host-prepared variable only after the isolated schema, WildFly data sources and queue are installed and the root-context readiness route has been checked. The gateway uses the dedicated key and pinned host entry in `RELIEFMATCH_DEPLOY_KEY` and `RELIEFMATCH_KNOWN_HOST`.
 
 The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
 
-The release updates the application on an existing Java 21 / WildFly 38.0.1.Final host. Coordinate database migrations, changes to the runtime, deployment scripts and gateway configuration with the operator. Run `python3 -m unittest discover -s deploy/demo -v` to test the delivery checks and simulated rollback.
+The ReliefMatch WAR has no fixed context root. The local Compose file names it `reliefmatch.war`, which serves `/reliefmatch/`. The current demo receiver names the same tested bytes `ROOT.war`, which serves the console at `/`. The health API retains `/api/health` for the receiver's first rollout check and exposes `/api/health/ready` for database readiness.
+
+The demo host runs Java 21 and WildFly 38.0.1.Final. Before its first ReliefMatch release, an operator must prepare the isolated `reliefmatch_v2` database schema and add the two ReliefMatch data sources and `ReliefMatchEvents` queue. Apply [the schema preparation SQL](deploy/prepare-reliefmatch.sql) to the existing `reliefmatch` database as its database administrator with `psql -d reliefmatch -f deploy/prepare-reliefmatch.sql`. Configure `DB_PASSWORD` in the WildFly service environment, then apply [the live WildFly configuration](deploy/reliefmatch-online.cli) with `$JBOSS_HOME/bin/jboss-cli.sh --connect --file=deploy/reliefmatch-online.cli`. Check the root-context readiness route before setting `RELIEFMATCH_HOST_PREPARED=true`. Fresh host setup also includes these resources in [deploy/wildfly.cli](deploy/wildfly.cli) and [deploy/init.sql](deploy/init.sql). This keeps the existing first-stage tables in `public` while the second-stage migrations use `reliefmatch_v2`.
+
+Run `python3 -m unittest discover -s deploy/demo -v` to test the delivery checks and simulated rollback. The GitHub Actions workflow also checks the ReliefMatch artifact and health route.

@@ -1,0 +1,4 @@
+/subsystem=datasources/data-source=ReliefMatchV2DS:add(jndi-name=java:jboss/datasources/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch?currentSchema=reliefmatch_v2",user-name=relief_app,password="${env.DB_PASSWORD}",jta=false,validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
+/subsystem=datasources/data-source=ReliefMatchJpaDS:add(jndi-name=java:jboss/datasources/ReliefMatchJpaDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch?currentSchema=reliefmatch_v2",user-name=relief_app,password="${env.DB_PASSWORD}",jta=true,validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
+/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents:add(entries=["java:/jms/queue/ReliefMatchEvents"],durable=true)
+:reload

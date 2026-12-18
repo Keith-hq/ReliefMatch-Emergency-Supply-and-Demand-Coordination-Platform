@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$repo_root/reliefmatch"
+export COMPOSE_PROJECT_NAME="reliefmatch-ci-${GITHUB_RUN_ID:-local}-$$"
+export RELIEFMATCH_HTTP_PORT=0
+export RELIEFMATCH_POSTGRES_PORT=0
+
+cleanup() {
+    status=$?
+    if (( status != 0 )); then
+        docker compose logs --tail=100 app postgres >&2 || true
+    fi
+    docker compose down -v --remove-orphans || true
+    exit "$status"
+}
+trap cleanup EXIT
+
+mvn -B clean package
+docker compose up -d --build --wait --wait-timeout 180
+app_port=$(docker compose port app 8080 | sed 's/.*://')
+mvn -B -Dreliefmatch.baseUrl="http://127.0.0.1:${app_port}" -Pintegration-tests verify
+
+python3 - <<'PY'
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+reports = sorted(Path('target/failsafe-reports').glob('TEST-*.xml'))
+if not reports:
+    raise SystemExit('No integration test reports were generated.')
+suites = [ET.parse(report).getroot() for report in reports]
+tests = sum(int(suite.attrib.get('tests', '0')) for suite in suites)
+skipped = sum(int(suite.attrib.get('skipped', '0')) for suite in suites)
+failures = sum(int(suite.attrib.get('failures', '0')) for suite in suites)
+errors = sum(int(suite.attrib.get('errors', '0')) for suite in suites)
+print(f'Integration tests: {tests}, skipped: {skipped}, failures: {failures}, errors: {errors}')
+if skipped or failures or errors:
+    sys.exit('ReliefMatch integration tests must all execute and pass.')
+PY
+
+cp target/reliefmatch.war target/ROOT.war
+mkdir -p ../target
+cp target/ROOT.war ../target/ROOT.war
+export RELIEFMATCH_WAR_SOURCE=target/ROOT.war
+export RELIEFMATCH_DEPLOYMENT_NAME=ROOT.war
+export RELIEFMATCH_CONTEXT_PATH=
+docker compose up -d --build --force-recreate --wait --wait-timeout 180 app
+app_port=$(docker compose port app 8080 | sed 's/.*://')
+curl -fsS "http://127.0.0.1:${app_port}/api/health/ready" |
+    python3 -c "import json,sys; assert json.load(sys.stdin)['status'] == 'UP'"

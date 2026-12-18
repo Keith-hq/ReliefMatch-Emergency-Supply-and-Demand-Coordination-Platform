@@ -9,7 +9,7 @@
   const categoryUnits = {WATER:'BOX', FOOD:'PACK', BLANKET:'PIECE'};
   const regionKeys = {R1:'regionR1', R2:'regionR2'};
   const unitKeys = {BOX:['boxUnit','oneBox','boxQuantity'], PACK:['packUnit','onePack','packQuantity'], PIECE:['pieceUnit','onePiece','pieceQuantity']};
-  const organizationKeys = {'shelter-01':'demoShelter', 'supplier-01':'demoSupplier'};
+  const organizationKeys = {'shelter-01':'demoShelter', 'shelter-02':'demoNorthShelter', 'supplier-01':'demoSupplier'};
   const roles = {COORDINATOR:'roleCoordinator', SITE:'roleSite', PROVIDER:'roleProvider'};
   const navByRole = {
     COORDINATOR: [['overview','overview','i-grid'],['demands','demands','i-pin'],['recommendations','recommendations','i-spark'],['inventory','inventory','i-box'],['allocations','allocations','i-truck'],['notifications','notifications','i-bell'],['settings','settings','i-settings']],
@@ -21,7 +21,7 @@
     urgencyFirst: {api:'URGENCY_FIRST', label:'urgencyFirst', weights:[70,15,15]}
   };
   const state = {
-    user:null, token:null, page:'overview', language:readLanguage(), supplies:[], demands:[], notices:[], allocations:[],
+    user:null, token:null, page:'overview', language:readLanguage(), supplies:[], demands:[], notices:[], allocations:[], organizations:[], organizationsLoaded:false,
     comparison:null, compareMode:'balanced', pendingAllocation:null, loading:false
   };
 
@@ -34,7 +34,7 @@
   const unitName = unit => t((Object.hasOwn(unitKeys, unit) && unitKeys[unit][0]) || 'unknown');
   const categoryName = category => t(categoryKeys[category] || 'unknown');
   const regionName = region => t(regionKeys[region] || 'unknown');
-  const organizationName = id => organizationKeys[id] ? t(organizationKeys[id]) : (id || t('unknown'));
+  const organizationName = id => state.organizations.find(item => item.id === id)?.name || (organizationKeys[id] ? t(organizationKeys[id]) : (id || t('unknown')));
   const urgencyKey = level => Number(level) === 3 ? 'urgent' : Number(level) === 2 ? 'high' : 'standard';
   const unreadCount = () => state.notices.filter(notice => !notice.readAt).length;
   const roleMessage = () => roles[state.user?.role] || roles.COORDINATOR;
@@ -141,6 +141,8 @@
     state.supplies = [];
     state.demands = [];
     state.allocations = [];
+    state.organizations = [];
+    state.organizationsLoaded = false;
     state.notices = [];
     state.comparison = null;
     state.page = 'overview';
@@ -185,14 +187,17 @@
   async function loadWorkspaceData() {
     const activeUser = state.user;
     if (!activeUser) return;
-    const [demands, supplies, allocations, notifications] = await Promise.all([
-      api('demands'), api('supplies'), api('allocations'), api('notifications')
+    const [demands, supplies, allocations, notifications, organizations] = await Promise.all([
+      api('demands'), api('supplies'), api('allocations'), api('notifications'),
+      activeUser.role === 'COORDINATOR' ? api('organizations/shelters') : Promise.resolve([])
     ]);
     if (state.user !== activeUser) return;
     state.demands = demands.map(normalizeDemand);
     state.supplies = supplies.map(normalizeSupply);
     state.allocations = allocations.map(normalizeAllocation);
     state.notices = notifications.map(normalizeNotification);
+    state.organizations = organizations;
+    state.organizationsLoaded = true;
     renderChrome();
     renderNav();
     renderPage();
@@ -524,8 +529,10 @@
     const isCoordinator = state.user.role === 'COORDINATOR';
     const categories = Object.keys(categoryKeys).map(code => `<option value="${code}">${escapeHtml(categoryName(code))}</option>`).join('');
     const regions = Object.keys(regionKeys).map(code => `<option value="${code}">${escapeHtml(regionName(code))}</option>`).join('');
-    const organization = isDemand && isCoordinator ? `<label class="field-label" for="modal-organization">${h('destination')}</label><select class="select-input" id="modal-organization" name="organizationId" required><option value="shelter-01">${h('demoShelter')}</option></select>` : '';
+    const organizationOptions = state.organizations.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(regionName(item.region))}</option>`).join('');
+    const organization = isDemand && isCoordinator ? `<label class="field-label" for="modal-organization">${h('destination')}</label><select class="select-input" id="modal-organization" name="organizationId" required>${organizationOptions || `<option value="" disabled selected>${h('noShelterOrganizations')}</option>`}</select>` : '';
     showModal(`<h2>${h(isDemand ? 'newDemand' : 'registerBatch')}</h2><form id="modal-form" novalidate>${organization}<label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category">${categories}</select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region">${regions}</select></div></div>${isDemand ? `<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>` : `<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today()}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<p class="field-error" id="modal-api-error" aria-live="polite"></p><div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`);
+    if (isDemand && isCoordinator && !state.organizations.length) $('button[type="submit"]',$('#modal-form')).disabled = true;
     $('#modal-form').addEventListener('submit',async event => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -538,6 +545,10 @@
       }
       $('#modal-api-error').textContent = '';
       if (!Number.isInteger(quantityValue) || quantityValue < 1) return fieldError('modal-quantity','invalidQuantity');
+      if (isDemand && isCoordinator && !state.organizations.some(item => item.id === data.organizationId)) {
+        $('#modal-api-error').textContent = t('noShelterOrganizations');
+        return;
+      }
       if (!isDemand && (!data.expiryDate || data.expiryDate < today())) return fieldError('modal-expiryDate','invalidExpiry');
       const payload = {
         ...(isDemand && isCoordinator ? {organizationId:data.organizationId} : {}),
@@ -576,7 +587,18 @@
   }
 
   async function handleAction(action, element) {
-    if (action === 'new-demand') return showForm('demand');
+    if (action === 'new-demand') {
+      if (state.user.role === 'COORDINATOR' && !state.organizationsLoaded) {
+        const activeUser = state.user;
+        try {
+          const organizations = await api('organizations/shelters');
+          if (state.user !== activeUser) return;
+          state.organizations = organizations;
+          state.organizationsLoaded = true;
+        } catch (error) { apiErrorToast(error); return; }
+      }
+      return showForm('demand');
+    }
     if (action === 'new-supply') return showForm('supply');
     if (action === 'mark-read') return markAllNotificationsRead();
     if (action === 'refresh-recommendations') return loadComparison();

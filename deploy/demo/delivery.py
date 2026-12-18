@@ -16,6 +16,9 @@ REPO = 'Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform'
 API = 'https://api.github.com/repos/' + REPO
 ENDPOINT = ('127.0.0.1', 28764)
 MAX_SIZE = 16 * 1024 * 1024
+ARTIFACT_NAME = 'ROOT.war'
+RELIEFMATCH_HEALTH = '/api/health/ready'
+LEGACY_HEALTH = '/api/health'
 DEPLOYMENTS = Path('wildfly/standalone/deployments')
 CURRENT = Path('current.war')
 RELEASES = Path('releases')
@@ -41,7 +44,7 @@ def verify(run_id, war):
         raise ValueError('verification not successful')
     digest = hashlib.sha256(war).hexdigest()
     artifacts = github(path + '/artifacts')['artifacts']
-    if not any(a['name'] == 'ROOT.war' and not a['expired'] and a['size_in_bytes'] == len(war)
+    if not any(a['name'] == ARTIFACT_NAME and not a['expired'] and a['size_in_bytes'] == len(war)
                and a['workflow_run']['head_sha'] == sha and a['digest'] == 'sha256:' + digest for a in artifacts):
         raise ValueError('unverified artifact')
     if github('/branches/master')['commit']['sha'] != sha:
@@ -49,16 +52,21 @@ def verify(run_id, war):
     return digest
 
 
-def healthy():
+def endpoint_healthy(path):
     client = build_opener(ProxyHandler({}))
     try:
-        with client.open('http://127.0.0.1:28763/api/health', timeout=3) as response:
+        with client.open('http://127.0.0.1:28763' + path, timeout=3) as response:
             return json.load(response)['status'] == 'UP'
     except (OSError, ValueError, KeyError):
         return False
 
 
-def activate(release):
+def healthy():
+    # Accept the currently running first-stage app as a rollback baseline.
+    return endpoint_healthy(RELIEFMATCH_HEALTH) or endpoint_healthy(LEGACY_HEALTH)
+
+
+def activate(release, require_reliefmatch=False):
     marker = DEPLOYMENTS / 'ROOT.war.deployed'
     old_time = marker.stat().st_mtime_ns if marker.exists() else None
     with tempfile.TemporaryDirectory(dir=DEPLOYMENTS) as temp:
@@ -70,7 +78,8 @@ def activate(release):
     while time.monotonic() < deadline:
         time.sleep(2)
         try:
-            if marker.stat().st_mtime_ns != old_time and healthy():
+            deployed_health = endpoint_healthy(RELIEFMATCH_HEALTH) if require_reliefmatch else healthy()
+            if marker.stat().st_mtime_ns != old_time and deployed_health:
                 return
         except FileNotFoundError:
             pass
@@ -92,7 +101,7 @@ def install(digest, war):
         pointer = Path(temp) / 'next'
         pointer.symlink_to(release)
         try:
-            activate(release)
+            activate(release, require_reliefmatch=True)
             pointer.replace(CURRENT)
         except Exception:
             activate(previous)

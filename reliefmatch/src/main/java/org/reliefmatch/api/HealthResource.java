@@ -13,6 +13,7 @@ import org.reliefmatch.persistence.Database;
 public class HealthResource {
     @Inject Database database;
     @GET @Path("/live") public Health live(){return new Health("UP","live",null);}
+    @GET public Health root(){return ready();}
     @GET @Path("/ready") public Health ready(){
         try(var c=database.connection();var q=c.createStatement();var rs=q.executeQuery("SELECT 1")){
             if(rs.next())return new Health("UP","ready","PostgreSQL connected");
