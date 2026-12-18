@@ -64,5 +64,5 @@ The first integration attempt failed because the new `/api/health` compatibility
 - Implementation commit: `b644a8b`.
 - Merge commit incorporating the latest `origin/master`: `857f667`.
 - AI4SE and remote branch evidence from the merge were retained, including `deploy/demo/reliefmatch-receiver.service`.
-- The current branch still needs the follow-up AI4SE evidence commit for this task and then a push to `origin/master`.
+- The follow-up AI4SE evidence commits are `612032b` and `26b323f`. The branch is ready to push to `origin/master`.
 - Remote deployment remains gated until an operator applies `deploy/prepare-reliefmatch.sql`, `deploy/reliefmatch-online.cli`, verifies the root readiness endpoint, and sets `RELIEFMATCH_HOST_PREPARED=true`.
