@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: reliefmatch
       POSTGRES_PASSWORD: ${DB_PASSWORD:-reliefmatch-local-only}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${RELIEFMATCH_POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -19,17 +19,20 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        RELIEFMATCH_WAR_SOURCE: ${RELIEFMATCH_WAR_SOURCE:-target/reliefmatch.war}
+        RELIEFMATCH_DEPLOYMENT_NAME: ${RELIEFMATCH_DEPLOYMENT_NAME:-reliefmatch.war}
     environment:
       DB_PASSWORD: ${DB_PASSWORD:-reliefmatch-local-only}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-DemoOnly-Password-123!}
       BUSINESS_DATE: ${BUSINESS_DATE:-2026-12-14}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${RELIEFMATCH_HTTP_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/reliefmatch/api/health/ready || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080${RELIEFMATCH_CONTEXT_PATH-/reliefmatch}/api/health/ready || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 20

@@ -8,6 +8,7 @@
 BEGIN;
 CREATE EXTENSION pgcrypto;
 CREATE ROLE relief_app LOGIN PASSWORD :'app_password';
+CREATE SCHEMA reliefmatch_v2 AUTHORIZATION relief_app;
 CREATE TABLE organization (
     id bigint PRIMARY KEY,
     name text NOT NULL,

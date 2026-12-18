@@ -25,9 +25,23 @@ class ApplicationEndToEndIT {
     @Test void authenticatedBusinessFlowDatabaseConsistencyAndJmsNotifications() throws Exception {
         HttpResponse<String> ready=send("GET","/health/ready",null,null);
         assertEquals(200,ready.statusCode(),ready.body());
-        String coordinator=login("coord-demo"); String shelter=login("shelter-demo"); String supplier=login("supplier-demo");
+        assertEquals(200,send("GET","/health",null,null).statusCode());
+        String coordinator=login("coord-demo"); String shelter=login("shelter-demo"); String northShelter=login("shelter-north-demo"); String supplier=login("supplier-demo");
         assertEquals(401,send("GET","/demands",null,null).statusCode());
         String suffix=UUID.randomUUID().toString(); String category="IT_WATER_"+suffix.replace("-","").substring(0,10);
+
+        HttpResponse<String> shelters=send("GET","/organizations/shelters",coordinator,null);
+        assertEquals(200,shelters.statusCode(),shelters.body());
+        assertTrue(shelters.body().contains("shelter-01")); assertTrue(shelters.body().contains("shelter-02"));
+        assertFalse(shelters.body().contains("supplier-01"));
+        assertEquals(401,send("GET","/organizations/shelters",null,null).statusCode());
+        assertEquals(403,send("GET","/organizations/shelters",shelter,null).statusCode());
+        assertEquals(403,send("GET","/organizations/shelters",supplier,null).statusCode());
+        String targetCategory="ORG_"+suffix.replace("-","").substring(0,10);
+        JsonObject selectedDemand=postJson("/demands",coordinator,"organizationId","shelter-02","category",targetCategory,"unit","BOX","quantity",2,"urgency",2,"region","R2");
+        String selectedDemandId=selectedDemand.getString("id");
+        assertTrue(send("GET","/demands",northShelter,null).body().contains(selectedDemandId));
+        assertFalse(send("GET","/demands",shelter,null).body().contains(selectedDemandId));
 
         JsonObject demand=postJson("/demands",coordinator,"organizationId","shelter-01","category",category,"unit","BOX","quantity",10,"urgency",3,"region","R1");
         String demandId=demand.getString("id");
@@ -64,6 +78,10 @@ class ApplicationEndToEndIT {
 
         assertConcurrentLimit(coordinator,category+"_RACE",suffix);
         awaitNotifications(coordinator,shelter,supplier,category);
+
+        assertEquals(204,send("POST","/auth/logout",coordinator,null).statusCode());
+        assertEquals(401,send("GET","/auth/me",coordinator,null).statusCode());
+        assertEquals(204,send("POST","/auth/logout",northShelter,null).statusCode());
     }
 
     private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
@@ -103,8 +121,8 @@ class ApplicationEndToEndIT {
         HttpResponse<String> response=send("POST",path,token,body.toString());assertEquals(201,response.statusCode(),response.body());return json(response.body());
     }
     private HttpResponse<String> send(String method,String path,String token,String body)throws Exception{
-        HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(api+path)).header("Content-Type","application/json");if(token!=null)builder.header("Authorization","Bearer "+token);
-        if(body==null)builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.method(method,HttpRequest.BodyPublishers.ofString(body));
+        HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(api+path));if(token!=null)builder.header("Authorization","Bearer "+token);
+        if(body==null)builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.header("Content-Type","application/json").method(method,HttpRequest.BodyPublishers.ofString(body));
         return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
     }
     private static JsonObject json(String body){

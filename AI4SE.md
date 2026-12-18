@@ -201,7 +201,7 @@
 ### 2026-12-15｜刘鸿铭前端与用户体验终版实现
 
 - **阶段**：实施与测试准备。
-- **目标**：按《三人任务分工.md》中刘鸿铭的职责，交付可交互、响应式的浏览器前端，包括三种角色页面、表单、错误反馈、推荐解释、权重比较、统计展示和演示数据。
+- **目标**：按《三人任务分工.md》中刘鸿铭的职责，交付可交互、响应式的浏览器端终版，包括三种角色页面、表单、错误反馈、推荐解释、权重比较、统计展示和演示数据。
 - **工具或模型**：Codex（GPT-6）。
 - **AI 贡献与产出**：新增 `src/main/webapp/index.html`、`src/main/webapp/app.css` 和 `src/main/webapp/app.js`；更新 `src/main/webapp/WEB-INF/web.xml` 将 `index.html` 设为欢迎页。实现深色应急协调控制台视觉系统、登录与会话入口、角色导航、Overview、Needs & requests、Inventory network、Smart recommendations、Allocations 和 Notifications 页面；实现推荐分项解释、Balanced/Urgency-first 切换、需求登记、库存登记、详情弹窗、分配状态展示、通知标记和移动端侧栏。
 - **团队决定及原因**：为保持前后端可并行开发，页面先调用现有 `/api/auth/login` 与 `/api/auth/logout`。业务接口尚未全部存在时，页面自动切换到本地演示数据并显式显示 Demo mode 提示，避免伪装成已持久化的服务端结果。
@@ -333,13 +333,24 @@
 - **证据与提交**：职责依据见 [三人任务分工](三人任务分工.md)，项目布局说明见 [第二阶段设计与交接](docs/第二阶段设计与交接.md)。本次交接文字修订随本 AI4SE 记录提交。
 - **待办**：由团队决定根项目和 `reliefmatch/` 两个应用是否合并或保留为独立项目。
 
+### 2026-12-18｜联调刘鸿铭前端并完成终端用户流程测试
+
+- **阶段**：实施、测试与评审、交付准备。
+- **目标**：黄奇确认“当然需要合并，以刘鸿铭的前端为准”，并要求完成前后端联调和用户使用测试。随后明确通过终端命令行打开应用，不操作计算机。
+- **工具或模型**：Codex GPT-6、PowerShell、Maven、Docker Desktop 4.99.0、Docker Engine、Node.js。并行只读审查对照前端调用与 Java API/OpenAPI 契约。
+- **AI 贡献与产出**：将刘鸿铭的双语控制台移入 `reliefmatch/src/main/webapp/`，接入 bearer 登录、角色数据、需求和物资创建、双方案推荐、分配状态、通知与语言切换，移除根目录重复维护的页面。联调发现登出请求没有 Content-Type 时被 `AuthResource` 的类级 `@Consumes` 拒绝，导致令牌仍有效。为登出资源单独接受通配消费类型，并在 `ApplicationEndToEndIT` 加入无 Content-Type 登出及令牌撤销断言。其余 API 路径、方法和主要字段经只读审查未见不匹配。
+- **团队决定及原因**：以前端归并使用刘鸿铭主界面为依据。按黄奇的后续指示只用终端 HTTP 请求，没有操作浏览器或桌面。手动测试及 Maven 集成测试数据保留在本地演示数据库。没有收到队友独立运行或评审结果。
+- **审查与验证**：本地 Compose 应用运行在 `http://localhost:8080/reliefmatch/`。HTML、CSS、主脚本、翻译脚本及 readiness 均返回 HTTP 200。终端流程覆盖协调员、站点、供应商登录和四类列表、两项角色拒绝、需求和批次创建、双权重推荐、分配创建与两个状态流转、库存和需求汇总刷新、JMS 通知已读、登出后旧 token 返回 401。另运行 `node --check reliefmatch/src/main/webapp/app.js` 及 `node --test scripts/check-i18n.mjs`，后三项词条测试全部通过。`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 完整通过，12 项单元测试和 8 项集成测试零失败、零错误、零跳过。BuildKit helper 镜像拉取失败后使用 classic builder，构建和验证成功。终端验证没有检查浏览器渲染、窄屏布局或真实点击与键盘操作。首次探测中测试脚本错误要求 API 提供 `gap` 字段，核对后确认接口返回 `quantity` 和 `allocated`，前端按此计算缺口，修正断言后流程通过。
+- **证据与提交**：流程及剩余范围见 [终端联调记录](docs/ai4se/evidence/2026-12-18-liu-console-cli-integration.md)。手动新增测试需求、批次和分配 ID 及持久化状态记于该证据文件。实现与证据提交为 `6a36b259105b7e86c26b19b2e45fa36d6fb06686124f8956db2acbde760ea8b2`，变更快照见 [6a36b25.patch](docs/ai4se/commits/6a36b25.patch)。本条记录和快照索引随后追加到 AI4SE 提交。改动尚未推送。根目录 GitHub Actions 仍自动部署第一阶段 WAR，直接推送本次删去根页面的改动会部署没有控制台的 `ROOT.war`。部署目标切换未在此任务中完成。
+- **待办**：如需发布整合后的应用，先由团队协调 `reliefmatch/` 的 CI、WAR 目标和演示主机运行环境，再推送到触发部署的分支。浏览器视觉与响应式验收仍待执行。当前协调员需求表单目标组织固定为唯一演示站点 `shelter-01`。
+
 ### 2026-12-18｜检查 PR #2 发布失败并衔接双语前端 API
 
 - **阶段**：实施、测试与评审、交付诊断。
 - **目标与交互**：刘鸿铭指出 PR #2 合并后的 GitHub Actions 部署步骤报 `ConnectionRefusedError`，并继续推进此前讨论的双语前端与 `reliefmatch` API 联调。
 - **AI 贡献与产出**：核对 Actions 运行 [50106234836](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50106234836/job/154491826359) 和 `.github/workflows/verify.yml`、`deploy/demo/delivery.py`。错误出现在 SSH 远程 relay 连接演示主机回环端口 `127.0.0.1:28764`，该端口当时没有接收服务监听。前序构建、集成验证、制品下载与 WAR 校验通过；失败发生在服务器交付步骤。
 - **实施改动**：在 `src/main/webapp/app.js` 将登录、需求、库存、推荐、分配和通知读取/写入接到 `/reliefmatch/api`，保存并恢复 Bearer 会话，映射服务端角色、字段和状态，处理会话过期和刷新失败；移除登录后的演示数据回退，使用实时数据展示总览统计；补齐双语接口状态文案、演示账号名和分配状态操作。为通知量补足单位时按后端既有类别与单位约定映射，没有改动后端 API。更新 `src/main/webapp/index.html`、`app.css` 和 `i18n.js`。针对接收进程未常驻的问题，新增 `deploy/demo/reliefmatch-receiver.service` 并在 `README.md` 记录安装、开机启用、端口和日志检查步骤。该服务单元尚未安装到演示主机。
-- **团队决定及范围**：用户要求沿用自己的双语前端并探讨前后端联调，随后明确要求推送。此次只推送 `integration/bilingual-reliefmatch-api` 分支，不创建新 PR 或合并到 `master`。部署失败的直接原因属于服务器运行状态，工作流没有启动远端接收服务的权限。当前 CI 只发布根项目 `ROOT.war`，不会构建或部署 `reliefmatch/` WAR；两个项目的数据表结构和数据源配置也不同，因此尚未证明其可在现有演示环境同源运行。
+- **团队决定及范围**：用户要求沿用双语前端并探讨前后端联调，随后明确要求推送。此次只推送 `integration/bilingual-reliefmatch-api` 分支，不创建新 PR 或合并到 `master`。部署失败的直接原因属于服务器运行状态，工作流没有启动远端接收服务的权限。当前 CI 只发布根项目 `ROOT.war`，不会构建或部署 `reliefmatch/` WAR；两个项目的数据表结构和数据源配置也不同，因此尚未证明其可在现有演示环境同源运行。
 - **审查与验证**：`node --check` 检查两个前端脚本通过；`node --test scripts/check-i18n.mjs` 的 3 项双语测试通过；使用 Python 3 执行 `python -m unittest discover -s deploy/demo -v` 的 4 项发布测试通过；`git diff --check` 通过。首次误用系统 Python 2.7 执行发布测试失败，随后用 Python 3 重跑通过。尝试构建 `reliefmatch/` 时发现本机仅有 Java 17 且未安装 Maven；该项目要求 Java 21，故 Java 编译与端到端联调未验证。工作区未运行容器集成，也未重跑 Actions。
 - **证据与提交**：联调界面和接收服务配置提交为 `eb3f4cf2505aef3577747adfc27f8257fd1ec7e625ffda276a12b483b32756ed`，变更快照见 [eb3f4cf.patch](docs/ai4se/commits/eb3f4cf.patch)。随后文档提交 `99eeaae668ee64debb27fba5f4db97058e13fa8b630e7203798ff600f917963c` 更新证据并与前一提交一并成功推送至 `origin/integration/bilingual-reliefmatch-api`。远端新分支已创建，本次未创建 PR。
 - **待办**：由演示主机运维恢复并持续运行 `delivery.py receive` 服务，确认回环端口 `28764` 已监听后再重跑失败任务。另需团队确认两套应用的发布和数据库隔离方案，再验证真实浏览器登录及业务写入。
@@ -371,3 +382,46 @@
 - **实施与提交**　[双 WAR、CI 与浏览器测试 `e8de491`](docs/ai4se/commits/e8de491.patch)、[登录后渲染与业务日期 `1cbcc69`](docs/ai4se/commits/1cbcc69.patch)、[用户态服务恢复与对账 `3477017`](docs/ai4se/commits/3477017.patch)。快照省略作者信息，移除的界面人名做了脱敏。
 - **验证**　[CI 50232030128](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50232030128) 验证及制品检查通过。手动校验并安装该 PR 制品，在真实 WildFly 上模拟激活后校验失败，两个 WAR 均恢复到原校验值。公网 Swagger、重启和对账结果见[联调验证](docs/ai4se/evidence/integrated-demo.md)。
 - **决定与待办**　[PR #4](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/4) 交由团队评审，合并后核对首次成对自动发布。应用环境休眠时由实验平台唤醒。成员时间、个人资料和课程报告待团队安排。
+
+### 2026-12-18｜切换 ReliefMatch CI 与协调员组织选择
+
+- **阶段**：实施、测试与评审、交付准备。
+- **目标**：黄奇要求把 CI 和演示部署目标切换到 `reliefmatch/`，并消除协调员创建需求时把目标组织固定为 `shelter-01` 的限制。
+- **工具或模型**：Codex GPT-6；PowerShell、Git、Maven 3.9.9、Docker Desktop、WildFly 38、PostgreSQL、Artemis、Node.js 和 Python 3.13 容器。
+- **关键交互**：部署审查确认现有接收器继续要求 `ROOT.war`，而第二阶段 WAR 需要独立 `reliefmatch_v2` schema、两个数据源和 `ReliefMatchEvents` 队列。保留包名兼容性，改为验证并上传 `reliefmatch/` 的同一 WAR 字节。合并最新 `origin/master` 时发现远端把刘鸿铭控制台放回根项目，按团队决定保留 `reliefmatch/` 中已联调的控制台并删除根项目重复前端。第一次集成验证暴露 `/api/health` 兼容路由被认证过滤器拦成 401，修正公开健康白名单后通过。根上下文冒烟测试又发现容器重建后端口变化，验证脚本改为重新读取实际发布端口。
+- **AI 贡献与产出**：新增协调员专用 `GET /api/organizations/shelters` 及 OpenAPI 契约，加入第二个演示站点和账号。前端登录后加载组织列表，安全转义显示名称和区域，校验提交的组织 ID，并将所选组织写入需求请求。CI 使用 Java 21 和 `scripts/verify-reliefmatch.sh`，验证隔离 Compose 项目、临时端口、完整测试、`ROOT.war` 根上下文和 readiness。部署文档加入独立 schema、WildFly 数据源/JMS 前置配置和 `RELIEFMATCH_HOST_PREPARED` 门槛。更新接收器健康探测和 Linux 回滚测试。
+- **团队决定及原因**：以刘鸿铭的 `reliefmatch/` 控制台为唯一前端，根目录不再作为演示界面。继续使用 `ROOT.war` 只为兼容现有接收器协议。远端主机配置尚未实际执行，故自动发布由 `RELIEFMATCH_HOST_PREPARED=true` 门槛保护，避免未经 schema 和 WildFly 配置验证就切换线上版本。
+- **审查与验证**：`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 通过 12 项单元测试和 8 项集成测试，零失败、零错误、零跳过，并通过同一 `ROOT.war` 根上下文 readiness 检查。集成测试包括两个 shelter 列表、权限、选择 `shelter-02` 创建需求及目标站点可见性。Linux Python 3.13 容器中 5 项部署测试通过。两个前端脚本语法检查、3 项双语词条测试、Bash 语法检查和 `git diff --check` 通过。三处 WAR 文件 SHA-256 均为 `FD7D9840A6AD35F87F433847F48C174320A6B3EE5E8FD4F6983E3A5C78B5DADF`。终端 smoke 检查本地页面 HTTP 200、北区账号入口存在、readiness 为 UP。推送后的 GitHub Actions 运行 `50283931098` 在 ReliefMatch Compose 步骤失败，公开接口未提供该步骤日志。Git Bash 复现先通过全部测试，随后暴露 Windows 缺少 `python3`，脚本已加入 `python3`/`python` 回退并在 CI 使用固定隔离端口。修复后的本地 Bash 脚本通过 8 项集成测试且无跳过，并通过根上下文 readiness。未进行浏览器视觉检查，也未在远端主机执行 schema 或 WildFly 前置配置。
+- **证据与提交**：实现提交为 `b644a8b`，合并最新远端 `master` 的提交为 `857f667`，证据提交为 `612032b`、`26b323f` 和 `e30458c`。修复后的 GitHub Actions 运行 [50305545077](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50305545077) 的 verify、制品检查和 delivery 作业成功，部署步骤因 `RELIEFMATCH_HOST_PREPARED` 未启用而跳过。详细证据见 [2026-12-18-ci-reliefmatch-org-selector.md](docs/ai4se/evidence/2026-12-18-ci-reliefmatch-org-selector.md)，实现快照见 [b644a8b.patch](docs/ai4se/commits/b644a8b.patch)。
+- **待办**：由主机运维执行 `deploy/prepare-reliefmatch.sql` 和 `deploy/reliefmatch-online.cli`，确认 `/api/health/ready` 后设置 `RELIEFMATCH_HOST_PREPARED=true`。之后再让 GitHub Actions 执行一次受保护的演示部署，并核对公开演示入口。浏览器渲染、窄屏和键盘可用性仍待人工验收。
+
+### 2026-12-18｜将线上预配置纳入受保护发布流程
+
+- **阶段**：实施、测试与评审、交付。
+- **目标**：黄奇要求不跳过部署步骤，执行 `reliefmatch_v2` schema、WildFly 数据源和 `ReliefMatchEvents` 队列预配置，并完成线上版本切换。
+- **工具或模型**：Codex GPT-6、PowerShell、Git、GitHub Actions、OpenSSH；具体线上主机凭据不写入记录。
+- **关键交互**：检查发现仓库变量 `RELIEFMATCH_DEPLOY_ENABLED=true`，`RELIEFMATCH_HOST_PREPARED` 尚未设置，因此原 delivery 步骤会跳过。历史本地 SSH 地址 `192.168.15.129` 当前连接超时。最初计划在验证通过后用现有部署 key 执行预配置；实际 Actions 验证证明该 key 限制为制品 relay，因此已按后续诊断改为要求独立主机管理 key。
+- **AI 贡献与产出**：新增 [deploy/prepare-online.sh](deploy/prepare-online.sh)，幂等创建 `reliefmatch_v2` schema，检查或添加 `ReliefMatchV2DS`、`ReliefMatchJpaDS` 和 `ReliefMatchEvents`，必要时 reload WildFly，并等待 root/context readiness。更新 [.github/workflows/verify.yml](.github/workflows/verify.yml)，让 `preconfigure` 在 `verify` 成功后运行，delivery 依赖其成功结果，移除未设置 `RELIEFMATCH_HOST_PREPARED` 导致的静默跳过。更新 [README.md](README.md) 说明新的发布门槛。
+- **团队决定及原因**：保留 `RELIEFMATCH_DEPLOY_ENABLED` 作为人工发布开关。预配置失败时继续阻断版本切换，避免把未验证的 schema 或 WildFly 配置带入线上。脚本不打印数据库密码、部署密钥或其他凭据。
+- **审查与验证**：PowerShell 中用 Git Bash `bash -n deploy/prepare-online.sh` 通过，`git diff --check` 通过，Python YAML 解析通过。线上 schema、数据源、队列及新 WAR 尚未由 Actions 执行，待本次推送后的工作流结果确认。
+- **证据与提交**：待提交并推送；运行链接、主机预配置输出、部署摘要和线上 readiness 待补充。当前工作区没有可公开记录的线上凭据。
+- **待办**：推送后检查 `verify`、`preconfigure` 和 `delivery` 作业。若预配置报告远端账户无 shell、数据库权限或 WildFly CLI 权限，需由主机运维提供相应权限后重跑。
+
+### 2026-12-18｜线上预配置访问路径诊断
+
+- **阶段**：交付、测试与评审。
+- **目标**：黄奇要求执行线上 schema、WildFly 数据源和队列预配置，且不跳过版本发布步骤。
+- **工具或模型**：Codex GPT-6、PowerShell、Git、GitHub Actions REST API、OpenSSH。读取了李胤龙提供的课程组联调指南，并只检查演示账号文件的字段名。指南作为环境背景材料核对，账号密码未输出或使用。
+- **关键交互**：指南说明当前公网健康接口为 `/api/health`，队列名为 `AllocationEvents`。本地只读 GET 返回旧版健康状态，不能证明第二阶段 ReliefMatch 已上线。仓库中 `RELIEFMATCH_DEPLOY_ENABLED=true`；现有部署 key 名为 `RELIEFMATCH_DEPLOY_KEY`，用于受限的 artifact relay。用户要求完成部署，因此推送了在成功验证后执行预配置并依赖其成功结果的工作流改动。
+- **AI 贡献与产出**：新增 [deploy/prepare-online.sh](deploy/prepare-online.sh) 以幂等准备 `reliefmatch_v2` schema、两个数据源和 `ReliefMatchEvents` 队列，并等待 root readiness。Actions 运行 [50313021384](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50313021384) 中 `verify` 成功；预配置通过现有 key 返回 `Deployment rejected`，delivery 因依赖失败而跳过。复核后发现该 key 对应 `delivery.py relay` 强制命令，不能用于 shell。修正工作流为要求单独的 `RELIEFMATCH_PRECONFIGURE_KEY`。后续运行 [50316209381](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50316209381) 的 `verify` 成功，预配置因未设置该独立 key 明确失败，delivery 继续阻止切换。详细证据见[线上预配置诊断](docs/ai4se/evidence/2026-12-18-online-preconfigure-blocked.md)。
+- **团队决定及原因**：遵循黄奇“不要跳过部署步骤”的要求，保留预配置成功作为 WAR 切换前置条件。李胤龙指南中的演示账号只用于应用联调，不视为主机授权或数据库管理员凭据。
+- **审查与验证**：终端只读探测指南提供的公网健康 URL，得到 HTTP 200 和 `{"queue":"AllocationEvents","status":"UP"}`。历史 SSH 地址 `192.168.15.129` 超时；另一个旧 `known_hosts` 地址存在主机密钥变更并拒绝现有本地 key。没有对指南中的公网 HTTPS 地址尝试 SSH，因为没有该地址的已核实 SSH 主机密钥。GitHub 仓库 secret 名称列表确认无 `RELIEFMATCH_PRECONFIGURE_KEY`。`deploy/prepare-online.sh` 的 Bash 语法、工作流 YAML 解析和 `git diff --check` 通过。Actions run `50316209381` 的完整 `verify` 成功，随后预配置按缺少管理员 key 的原因失败，delivery 未运行。线上 schema、WildFly 资源及 WAR 均未切换。
+- **证据与提交**：工作流与幂等脚本提交 `7f750c2` 已推送。修正提交为 `988bea0ee927fcbb54c63dd0db4eea091421fca1e8ca80e910c60c5c34d3cf51`，变更快照见 [988bea0.patch](docs/ai4se/commits/988bea0.patch)。后续诊断记录提交为 `c84e9b7a88ef71f73374412ac541fba961d94486a0ee96a427e624c31e12dff2`，变更快照见 [c84e9b7.patch](docs/ai4se/commits/c84e9b7.patch)。没有保存任何密钥、密码或演示账号内容。
+- **待办**：需要由有主机管理权限的一方为仓库配置独立 `RELIEFMATCH_PRECONFIGURE_KEY`，或提供可用且获授权的主机维护通道。之后重跑完整 `master` 流程，核验预配置、WAR 健康切换及公开健康接口的队列/版本状态。
+
+### 主分支单 WAR 自动发布与应用机检查
+
+- **阶段与目标**　实施、测试与评审、交付。用户询问预配置密钥的用途，并要求“请开始调整”。目标是保留环境检查，让已有受限密钥继续负责交付。
+- **决策与产出**　Codex 核对 `master` 的单 WAR 构建、网关转发、应用机的本地连接池、消息队列与进程监护。按成员确认的主机分工，将检查放在应用机接收器内，沿用独立业务库。保留团队的双语控制台和动态受助点选择，增加根路径浏览器测试和重启对账。仓库合并由团队评审决定。
+- **审查与验证**　主分支运行 `50317102039` 的验证通过，发布在预配置步骤中断。远端实测两个数据源连接正常、队列已绑定且未暂停，原业务数据对账通过。Java 21 的 12 项单元测试、7 项发布测试和 3 项双语测试通过。完整 CI、线上切换和合并后首次推送的结果待验证。
+- **证据**　`.github/workflows/verify.yml`、`deploy/demo/`、`scripts/verify-reliefmatch.sh`、`scripts/browser/flow.cjs`。提交与快照见后续验证记录。

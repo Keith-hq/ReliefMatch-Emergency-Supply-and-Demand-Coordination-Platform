@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 umask 077
+. ./env.sh
 exec 9>receiver.lock
 flock -n 9 || exit 1
 while true; do

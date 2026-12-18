@@ -1,6 +1,6 @@
 # 平台与物资接口设计
 
-双语工作台使用 `/reliefmatch/api`，业务接口和独立库存接口由同一 WildFly 提供。两套服务分别认证，业务数据独立。下文的四账号、分页和库存规则适用于 `/api`。业务流程见[业务接口契约](../reliefmatch/openapi.yaml)。
+双语工作台在演示服务器使用 `/api`，本地 Compose 使用 `/reliefmatch/api`。第一阶段库存服务在仓库根目录独立启动，使用自己的数据库。下文的四账号、分页和库存规则适用于本地第一阶段服务。业务流程见[业务接口契约](../reliefmatch/openapi.yaml)。
 
 ```mermaid
 flowchart LR

@@ -2,6 +2,3 @@
 !pom.xml
 !src/
 !deploy/
-!reliefmatch/pom.xml
-!reliefmatch/openapi.yaml
-!reliefmatch/src/

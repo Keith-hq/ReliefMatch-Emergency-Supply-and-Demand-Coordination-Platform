@@ -42,7 +42,7 @@ public class AuthResource {
         });
     }
 
-    @POST @Path("/logout")
+    @POST @Path("/logout") @Consumes(MediaType.WILDCARD)
     public Response logout(){
         String auth=headers.getHeaderString("Authorization");
         if(auth!=null&&auth.startsWith("Bearer ")) database.transaction(connection->{

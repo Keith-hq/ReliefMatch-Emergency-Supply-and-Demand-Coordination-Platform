@@ -1,5 +1,0 @@
-embed-server --server-config=standalone-full.xml --std-out=echo
-/subsystem=datasources/data-source=CoordinationDS:add(jndi-name=java:jboss/datasources/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://business-db:5432/coordination",user-name=coordination,password="${env.BUSINESS_DB_PASSWORD}",jta=false,max-pool-size=8,validate-on-match=true,check-valid-connection-sql="SELECT 1")
-/subsystem=datasources/data-source=CoordinationJpaDS:add(jndi-name=java:jboss/datasources/ReliefMatchJpaDS,driver-name=postgresql,connection-url="jdbc:postgresql://business-db:5432/coordination",user-name=coordination,password="${env.BUSINESS_DB_PASSWORD}",jta=true,max-pool-size=8,validate-on-match=true,check-valid-connection-sql="SELECT 1")
-/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents:add(entries=["java:/jms/queue/ReliefMatchEvents"],durable=true)
-stop-embedded-server

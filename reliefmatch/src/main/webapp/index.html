@@ -1,5 +1,76 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ReliefMatch 应急物资协调</title><link rel="stylesheet" href="app.css"></head>
-<body><header><div><small>RELIEF COORDINATION</small><h1>ReliefMatch</h1><p>需求、库存与分配协同工作台</p></div><div id="identity"></div></header>
-<main><section id="login" class="card"><h2>登录</h2><p>演示账号由部署初始化。首次本地演示密码见 README。</p><form id="login-form"><label>用户名<input name="username" required autocomplete="username"></label><label>密码<input type="password" name="password" required autocomplete="current-password"></label><button>进入工作台</button><p class="error" id="login-error"></p></form></section>
-<section id="workspace" hidden><nav id="tabs"></nav><div id="content"></div></section></main><footer>课程模拟环境 · 推荐为可解释的辅助建议，由协调者确认最终分配</footer><script src="app.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071521">
+  <meta name="description" content="ReliefMatch emergency supply and demand coordination platform" data-i18n-content="metaDescription">
+  <title data-i18n="tabTitle">ReliefMatch · coordination console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m4 7 8-4 8 4v10l-8 4-8-4V7Z"/><path d="m4 7 8 4 8-4M12 11v10"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-12A7 7 0 1 0 5 9c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.3"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a2 2 0 0 1-2.8 2.8l-.1-.1a2 2 0 0 0-3.4 1.4v.2a2 2 0 0 1-4 0v-.2a2 2 0 0 0-3.4-1.4l-.1.1A2 2 0 0 1 3 15.1l.1-.1A2 2 0 0 0 1.7 11.6h-.2a2 2 0 0 1 0-4h.2A2 2 0 0 0 3.1 4.2L3 4.1A2 2 0 0 1 5.8 1.3l.1.1a2 2 0 0 0 3.4-1.4v-.2a2 2 0 0 1 4 0V0a2 2 0 0 0 3.4 1.4l.1-.1A2 2 0 0 1 19.6 4l-.1.1a2 2 0 0 0 1.4 3.4h.2a2 2 0 0 1 0 4h-.2a2 2 0 0 0-1.5 3.5Z"/></symbol>
+  </svg>
+
+  <div id="app" class="app-shell">
+    <main id="login-screen" class="login-screen">
+      <section class="login-card" aria-labelledby="login-heading">
+        <div class="brand-mark"><span class="brand-dot" aria-hidden="true"></span>ReliefMatch</div>
+        <h1 id="login-heading" data-i18n="signIn">Sign in</h1>
+        <form id="login-form" novalidate>
+          <label class="field-label" for="username" data-i18n="username">Username</label>
+          <input class="text-input" id="username" name="username" autocomplete="username" required aria-describedby="username-error">
+          <div class="field-error" aria-live="polite" id="username-error"></div>
+          <label class="field-label" for="password" data-i18n="password">Password</label>
+          <div class="password-wrap"><input class="text-input" id="password" name="password" type="password" autocomplete="current-password" required aria-describedby="password-error"><button class="icon-button password-toggle" type="button" aria-label="Show password" data-i18n-aria-label="showPassword">◉</button></div>
+          <div class="field-error" aria-live="polite" id="password-error"></div>
+          <button class="primary-button full" id="login-button" type="submit"><span class="spinner" hidden aria-hidden="true"></span><span data-i18n="enterWorkspace">Enter workspace</span></button>
+        </form>
+        <div class="demo-accounts"><h2 class="demo-title" id="demo-heading" data-i18n="demoAccess">Demo accounts</h2><div class="demo-grid" role="group" aria-labelledby="demo-heading"><button type="button" data-demo-user="coord-demo" data-i18n="roleCoordinator">Coordinator</button><button type="button" data-demo-user="shelter-demo" data-i18n="roleSite">Shelter lead</button><button type="button" data-demo-user="shelter-north-demo" data-i18n="roleNorthSite">North shelter lead</button><button type="button" data-demo-user="supplier-demo" data-i18n="roleProviderShort">Provider</button></div><p class="muted" data-i18n="demoPasswordHint">Choose an account, then enter the demo password.</p></div>
+      </section>
+    </main>
+    <section id="workspace" class="workspace hidden">
+      <aside class="sidebar">
+        <div class="sidebar-brand"><div class="brand-mark"><span class="brand-dot"></span>ReliefMatch</div></div>
+        <div class="sidebar-rule"></div>
+        <nav id="main-nav" class="main-nav" aria-label="Main navigation" data-i18n-aria-label="mainNavigation"></nav>
+        <div class="sidebar-bottom">
+          <button class="user-chip" id="user-menu" type="button" aria-haspopup="dialog"><span class="avatar" aria-hidden="true" id="user-avatar">LH</span><span class="user-meta"><strong id="user-name"></strong><span id="user-role"></span></span><span class="user-menu-dots" aria-hidden="true">•••</span></button>
+        </div>
+      </aside>
+      <main class="main-content">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation" aria-controls="main-nav" aria-expanded="false" data-i18n-aria-label="openNavigation"><span aria-hidden="true">☰</span></button>
+          <div class="top-actions">
+            <span id="demo-banner" class="demo-badge hidden" data-i18n="demoBadge">Demo: local data</span>
+            <button class="top-icon" id="refresh-button" type="button" aria-label="Refresh data" data-i18n-aria-label="refreshData"><span aria-hidden="true">↻</span></button>
+            <button class="notification-button" id="notification-button" type="button" aria-label="Notifications" data-i18n-aria-label="notifications"><svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg><span class="notification-count" aria-hidden="true"></span></button>
+          </div>
+        </header>
+        <div id="page-content" class="page-content"></div>
+      </main>
+    </section>
+    <div id="toast-region" class="toast-region" role="status"></div>
+    <dialog id="modal-root" class="modal-card" aria-labelledby="modal-heading"></dialog>
+  </div>
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

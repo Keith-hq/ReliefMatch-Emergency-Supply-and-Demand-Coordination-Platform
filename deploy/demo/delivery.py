@@ -1,26 +1,26 @@
-"""Receive the verified release over a dedicated, loopback-only SSH forward."""
+"""Receive the verified WAR over a dedicated, loopback-only SSH forward."""
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import socketserver
+import subprocess
 import sys
 import tempfile
 import time
-import zipfile
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 REPO = 'Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform'
 API = 'https://api.github.com/repos/' + REPO
 ENDPOINT = ('127.0.0.1', 28764)
 MAX_SIZE = 16 * 1024 * 1024
+ARTIFACT_NAME = 'ROOT.war'
+RELIEFMATCH_HEALTH = '/api/health/ready'
 DEPLOYMENTS = Path('wildfly/standalone/deployments')
-CURRENT = Path('current.zip')
-ARTIFACT = 'reliefmatch-release.zip'
-APPLICATIONS = ('ROOT.war', 'reliefmatch.war')
+CURRENT = Path('current.war')
 RELEASES = Path('releases')
 
 
@@ -30,8 +30,8 @@ def github(path):
         return json.load(response)
 
 
-def verify(run_id, package):
-    if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not 0 < len(package) <= MAX_SIZE:
+def verify(run_id, war):
+    if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not 0 < len(war) <= MAX_SIZE:
         raise ValueError('invalid input')
     path = '/actions/runs/' + run_id
     run = github(path)
@@ -42,9 +42,9 @@ def verify(run_id, package):
     jobs = github(path + '/jobs')['jobs']
     if not any(j['name'] == 'verify' and j['head_sha'] == sha and j['conclusion'] == 'success' for j in jobs):
         raise ValueError('verification not successful')
-    digest = hashlib.sha256(package).hexdigest()
+    digest = hashlib.sha256(war).hexdigest()
     artifacts = github(path + '/artifacts')['artifacts']
-    if not any(a['name'] == ARTIFACT and not a['expired'] and a['size_in_bytes'] == len(package)
+    if not any(a['name'] == ARTIFACT_NAME and not a['expired'] and a['size_in_bytes'] == len(war)
                and a['workflow_run']['head_sha'] == sha and a['digest'] == 'sha256:' + digest for a in artifacts):
         raise ValueError('unverified artifact')
     if github('/branches/master')['commit']['sha'] != sha:
@@ -52,73 +52,80 @@ def verify(run_id, package):
     return digest
 
 
-def unpack(package):
-    with zipfile.ZipFile(io.BytesIO(package)) as archive:
-        if sorted(archive.namelist()) != sorted(APPLICATIONS):
-            raise ValueError('expected exactly two application archives')
-        if sum(member.file_size for member in archive.infolist()) > MAX_SIZE:
-            raise ValueError('release too large')
-        apps = {name: archive.read(name) for name in APPLICATIONS}
-        for data in apps.values():
-            if not zipfile.is_zipfile(io.BytesIO(data)):
-                raise ValueError('invalid WAR')
-        return apps
+def check_host():
+    """Check the local WildFly resources without changing server configuration."""
+    cli = Path(os.environ['JBOSS_HOME']) / 'bin/jboss-cli.sh'
+    port = int(os.environ['PGPORT'])
+    expected = {}
+    for pool, binding, jta in [('CoordinationDS', 'ReliefMatchDS', False),
+                               ('CoordinationJpaDS', 'ReliefMatchJpaDS', True)]:
+        address = '/subsystem=datasources/data-source=' + pool
+        expected[address + ':read-attribute(name=jndi-name)'] = 'java:jboss/datasources/' + binding
+        expected[address + ':read-attribute(name=jta)'] = jta
+        expected[address + ':read-attribute(name=connection-url,resolve-expressions=true)'] = f'jdbc:postgresql://127.0.0.1:{port}/coordination'
+        expected[address + ':test-connection-in-pool'] = [True]
+    queue = '/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents'
+    expected[queue + ':read-attribute(name=entries)'] = ['java:/jms/queue/ReliefMatchEvents']
+    expected[queue + ':read-attribute(name=durable)'] = True
+    expected[queue + ':read-attribute(name=paused)'] = False
+    commands = ','.join(['batch', *expected, 'run-batch --verbose'])
+    result = subprocess.run([cli, '--connect', '--controller=127.0.0.1:30673', '--output-json',
+                             '--commands=' + commands], check=True, capture_output=True, timeout=25)
+    batch = json.loads(result.stdout)
+    if batch['outcome'] != 'success':
+        raise RuntimeError('WildFly resource check failed')
+    for i, (operation, value) in enumerate(expected.items(), 1):
+        step = batch['result'][f'step-{i}']
+        if step['outcome'] != 'success' or step['result'] != value:
+            raise RuntimeError('Unexpected WildFly resource at ' + operation)
 
 
 def healthy():
     client = build_opener(ProxyHandler({}))
     try:
-        for path in ('/api/health', '/reliefmatch/api/health/ready'):
-            with client.open('http://127.0.0.1:28763' + path, timeout=3) as response:
-                if json.load(response)['status'] != 'UP':
-                    return False
-        return True
+        with client.open('http://127.0.0.1:28763' + RELIEFMATCH_HEALTH, timeout=3) as response:
+            body = json.load(response)
+            return body['status'] == 'UP' and body['check'] == 'ready'
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
 
-def deployed_at(name):
-    try:
-        return (DEPLOYMENTS / (name + '.deployed')).stat().st_mtime_ns
-    except FileNotFoundError:
-        return None
-
-
 def activate(release):
-    apps = unpack(release.read_bytes())
-    markers = {name: deployed_at(name) for name in apps}
-    # Keep incomplete archives outside the scanner's view.
+    marker = DEPLOYMENTS / 'ROOT.war.deployed'
+    old_time = marker.stat().st_mtime_ns if marker.exists() else None
     with tempfile.TemporaryDirectory(dir=DEPLOYMENTS) as temp:
-        for name, data in apps.items():
-            (Path(temp) / (name + '.tmp')).write_bytes(data)
-        for name in apps:
-            (Path(temp) / (name + '.tmp')).replace(DEPLOYMENTS / name)
-        for name in apps:
-            (DEPLOYMENTS / (name + '.dodeploy')).touch()
+        staged = Path(temp) / 'candidate.tmp'
+        shutil.copyfile(release, staged)
+        staged.replace(DEPLOYMENTS / 'ROOT.war')
+    (DEPLOYMENTS / 'ROOT.war.dodeploy').touch()
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         time.sleep(2)
-        if all(deployed_at(name) not in (None, old) for name, old in markers.items()) and healthy():
-            return
+        try:
+            if marker.stat().st_mtime_ns != old_time and healthy():
+                return
+        except FileNotFoundError:
+            pass
     raise RuntimeError('deployment did not become healthy')
 
 
-def install(digest, package):
-    if hashlib.sha256(package).hexdigest() != digest:
+def install(digest, war):
+    if hashlib.sha256(war).hexdigest() != digest:
         raise ValueError('release checksum mismatch')
-    unpack(package)
+    check_host()
     previous = CURRENT.resolve(strict=True)
-    if (previous.parent != RELEASES.resolve() or previous.stem != hashlib.sha256(previous.read_bytes()).hexdigest()
-            or not healthy()):
+    if (previous.parent != RELEASES.resolve() or previous.suffix != '.war'
+            or previous.stem != hashlib.sha256(previous.read_bytes()).hexdigest()
+            or (DEPLOYMENTS / ARTIFACT_NAME).read_bytes() != previous.read_bytes()
+            or (DEPLOYMENTS / 'reliefmatch.war').exists() or not healthy()):
         raise RuntimeError('no healthy baseline')
-    unpack(previous.read_bytes())
-    release = RELEASES / (digest + '.zip')
+    release = RELEASES / (digest + '.war')
     if release.resolve() == previous:
         return
-    # Advance the pointer only after both deployments and databases respond.
+    # Keep the last known good pointer until both WildFly and the database respond.
     with tempfile.TemporaryDirectory(dir=RELEASES) as temp:
         staged = Path(temp) / 'upload'
-        staged.write_bytes(package)
+        staged.write_bytes(war)
         staged.replace(release)
         pointer = Path(temp) / 'next'
         pointer.symlink_to(release)
@@ -128,7 +135,7 @@ def install(digest, package):
         except Exception:
             activate(previous)
             raise
-    for old in RELEASES.glob('*.zip'):
+    for old in RELEASES.glob('*.war'):
         if re.fullmatch('[a-f0-9]{64}', old.stem) and old.resolve() not in (previous, release.resolve()):
             old.unlink()
 
@@ -139,11 +146,12 @@ class Receiver(socketserver.StreamRequestHandler):
     def handle(self):
         try:
             run_id = self.rfile.readline(22).decode('ascii').rstrip('\n')
-            package = self.rfile.read(MAX_SIZE + 1)
-            digest = verify(run_id, package)
-            install(digest, package)
+            war = self.rfile.read(MAX_SIZE + 1)
+            digest = verify(run_id, war)
+            install(digest, war)
         except Exception as error:
-            print('Delivery rejected', type(error).__name__, flush=True)
+            detail = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+            print('Delivery rejected', detail, flush=True)
             self.wfile.write(b'REJECTED\n')
             return
         print('Deployed', run_id, digest, flush=True)
@@ -169,10 +177,15 @@ if __name__ == '__main__':
     os.umask(0o077)
     if sys.argv[1:] == ['relay']:
         relay()
+    elif sys.argv[1:] == ['check']:
+        check_host()
+        if not healthy():
+            raise SystemExit('ReliefMatch is not ready')
+        print('Ready: both data sources, JMS queue and application schema')
     elif sys.argv[1:] == ['receive']:
         # A single worker serialises releases, including the final master check.
         socketserver.TCPServer.allow_reuse_address = True
         with socketserver.TCPServer(ENDPOINT, Receiver) as server:
             server.serve_forever()
     else:
-        raise SystemExit('Choose relay or receive')
+        raise SystemExit('Choose relay, check or receive')

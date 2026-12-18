@@ -18,40 +18,20 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
-  business-db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: coordination
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.sh}
-      BUSINESS_DB_PASSWORD: ${BUSINESS_DB_PASSWORD:?Run scripts/setup.sh}
-      TZ: Asia/Shanghai
-    volumes:
-      - coordination:/var/lib/postgresql/data
-      - ./deploy/business.sql:/docker-entrypoint-initdb.d/01-business.sql:ro
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "coordination"]
-      interval: 3s
-      timeout: 3s
-      retries: 30
   app:
     build: .
     depends_on:
-      business-db:
-        condition: service_healthy
       db:
         condition: service_healthy
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?Run scripts/setup.sh}
-      BUSINESS_DB_PASSWORD: ${BUSINESS_DB_PASSWORD:?Run scripts/setup.sh}
-      DEMO_PASSWORD: ${DEMO_PASSWORD:?Run scripts/setup.sh}
-      BUSINESS_DATE: ${BUSINESS_DATE:-}
       TZ: Asia/Shanghai
     ports:
       - "127.0.0.1:${APP_PORT:-18080}:8080"
     volumes:
       - broker:/opt/jboss/wildfly/standalone/data/activemq
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health && curl -fsS http://127.0.0.1:8080/reliefmatch/api/health/ready"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 5s
       timeout: 4s
       retries: 30
@@ -59,4 +39,3 @@ services:
 volumes:
   database:
   broker:
-  coordination:

@@ -1,0 +1,1658 @@
+commit 6a36b259105b7e86c26b19b2e45fa36d6fb06686124f8956db2acbde760ea8b2
+Author:     Keith-hq <2451914@tongji.edu.cn>
+AuthorDate: Fri Dec 18 14:18:12 2026 +0800
+Commit:     Keith-hq <2451914@tongji.edu.cn>
+CommitDate: Fri Dec 18 14:18:12 2026 +0800
+
+    Consolidate Liu console into ReliefMatch
+
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+index 5d1f628..4d32522 100644
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -17,7 +17,8 @@ jobs:
+         run: python3 -m unittest discover -s deploy/demo -v
+       - name: Check English and Chinese interface messages
+         run: |
+-          node --check src/main/webapp/app.js
++          node --check reliefmatch/src/main/webapp/app.js
++          node --check reliefmatch/src/main/webapp/i18n.js
+           node --test scripts/check-i18n.mjs
+       - name: Build, run unit tests and exercise the Compose stack
+         run: ./scripts/integration.sh
+diff --git a/AI4SE.md b/AI4SE.md
+index a428cd4..17d8923 100644
+--- a/AI4SE.md
++++ b/AI4SE.md
+@@ -332,3 +332,14 @@
+ - **审查与验证**：通过 `git ls-tree`、提交历史和分工文档进行只读核对。未修改或验证前端代码，也未运行构建或测试。
+ - **证据与提交**：职责依据见 [三人任务分工](三人任务分工.md)，项目布局说明见 [第二阶段设计与交接](docs/第二阶段设计与交接.md)。本次交接文字修订随本 AI4SE 记录提交。
+ - **待办**：由团队决定根项目和 `reliefmatch/` 两个应用是否合并或保留为独立项目。
++
++### 2026-12-18｜联调刘鸿铭前端并完成终端用户流程测试
++
++- **阶段**：实施、测试与评审、交付准备。
++- **目标**：黄奇确认“当然需要合并，以刘鸿铭的前端为准”，并要求完成前后端联调和用户使用测试。随后明确通过终端命令行打开应用，不操作计算机。
++- **工具或模型**：Codex GPT-6、PowerShell、Maven、Docker Desktop 4.99.0、Docker Engine、Node.js。并行只读审查对照前端调用与 Java API/OpenAPI 契约。
++- **AI 贡献与产出**：将刘鸿铭的双语控制台移入 `reliefmatch/src/main/webapp/`，接入 bearer 登录、角色数据、需求和物资创建、双方案推荐、分配状态、通知与语言切换，移除根目录重复维护的页面。联调发现登出请求没有 Content-Type 时被 `AuthResource` 的类级 `@Consumes` 拒绝，导致令牌仍有效。为登出资源单独接受通配消费类型，并在 `ApplicationEndToEndIT` 加入无 Content-Type 登出及令牌撤销断言。其余 API 路径、方法和主要字段经只读审查未见不匹配。
++- **团队决定及原因**：以前端归并使用刘鸿铭主界面为依据。按黄奇的后续指示只用终端 HTTP 请求，没有操作浏览器或桌面。手动测试及 Maven 集成测试数据保留在本地演示数据库。没有收到队友独立运行或评审结果。
++- **审查与验证**：本地 Compose 应用运行在 `http://localhost:8080/reliefmatch/`。HTML、CSS、主脚本、翻译脚本及 readiness 均返回 HTTP 200。终端流程覆盖协调员、站点、供应商登录和四类列表、两项角色拒绝、需求和批次创建、双权重推荐、分配创建与两个状态流转、库存和需求汇总刷新、JMS 通知已读、登出后旧 token 返回 401。另运行 `node --check reliefmatch/src/main/webapp/app.js` 及 `node --test scripts/check-i18n.mjs`，后三项词条测试全部通过。`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 完整通过，12 项单元测试和 8 项集成测试零失败、零错误、零跳过。BuildKit helper 镜像拉取失败后使用 classic builder，构建和验证成功。终端验证没有检查浏览器渲染、窄屏布局或真实点击与键盘操作。首次探测中测试脚本错误要求 API 提供 `gap` 字段，核对后确认接口返回 `quantity` 和 `allocated`，前端按此计算缺口，修正断言后流程通过。
++- **证据与提交**：流程及剩余范围见 [终端联调记录](docs/ai4se/evidence/2026-12-18-liu-console-cli-integration.md)。手动新增测试需求、批次和分配 ID 及持久化状态记于该证据文件。代码和证据提交及 `git show` 快照待本地提交后补录。改动尚未推送。根目录 GitHub Actions 仍自动部署第一阶段 WAR，直接推送本次删去根页面的改动会部署没有控制台的 `ROOT.war`。部署目标切换未在此任务中完成。
++- **待办**：如需发布整合后的应用，先由团队协调 `reliefmatch/` 的 CI、WAR 目标和演示主机运行环境，再推送到触发部署的分支。浏览器视觉与响应式验收仍待执行。当前协调员需求表单目标组织固定为唯一演示站点 `shelter-01`。
+diff --git a/README.md b/README.md
+index cc9e3fc..0d3a0d7 100644
+--- a/README.md
++++ b/README.md
+@@ -4,6 +4,12 @@ CST3492 Assignment B · Emergency Supply and Demand Coordination Platform
+ 
+ ReliefMatch uses simulated supplies and organisations for a classroom exercise. The Jakarta EE 10 application runs on WildFly 38.0.1.Final (Java 21). WildFly provides the JTA data source and an embedded ActiveMQ Artemis broker. PostgreSQL 16 holds the inventory and demo accounts.
+ 
++## Current coordination application
++
++The full application and its canonical bilingual console are in [`reliefmatch/`](reliefmatch/README.md). The console there uses the second-stage demand, recommendation, allocation, notification, and bearer-authentication APIs. Start it from that directory and open `http://localhost:8080/reliefmatch/`.
++
++The root Maven project is retained as the first-stage inventory API and is still used by the existing CI and deployment workflow. Its former console has been merged into `reliefmatch/` and is no longer packaged in the root WAR. The root service continues to expose its REST API and generated Swagger documentation.
++
+ ## Run locally
+ 
+ Use Docker Engine with BuildKit and Compose v2, a POSIX shell and OpenSSL. From the repository root run
+diff --git a/docs/ai4se/evidence/2026-12-18-liu-console-cli-integration.md b/docs/ai4se/evidence/2026-12-18-liu-console-cli-integration.md
+new file mode 100644
+index 0000000..3ce133b
+--- /dev/null
++++ b/docs/ai4se/evidence/2026-12-18-liu-console-cli-integration.md
+@@ -0,0 +1,52 @@
++# 刘鸿铭控制台终端联调记录
++
++## 范围
++
++按黄奇的指示，将刘鸿铭的双语控制台作为唯一维护的前端，接入 `reliefmatch/` 的真实 API。用户要求通过终端打开应用并进行使用测试，因此验证只使用 PowerShell HTTP 请求和 Maven，没有使用浏览器或桌面操作。
++
++本记录包含页面资源可访问性、三个演示角色的 API 操作流程、登出问题修复及构建测试结果。它不覆盖浏览器中的视觉布局、响应式排版或真实点击与键盘操作。
++
++## 发现与修复
++
++协调员、站点和供应商流程均能通过 bearer token 调用对应 API。联调时发现前端登出请求不带正文和 Content-Type，而 `AuthResource` 类级别仅消费 JSON。服务端因此返回 415。前端捕获了错误并清除了本地会话，服务端令牌仍有效。
++
++`AuthResource.logout` 现在覆盖类级别的消费类型限制，允许无正文请求。`ApplicationEndToEndIT` 增加了无 Content-Type 登出及后续令牌失效断言。验证结果为登出返回 204，使用原令牌访问 `/auth/me` 返回 401。
++
++第一次命令行探测还曾错误要求需求列表包含 `gap` 字段。接口 DTO 返回 `quantity` 和 `allocated`，前端从这两个字段计算缺口。这是探测脚本的错误断言，不是接口阻塞。按真实契约调整后，后续流程通过。
++
++## 验证结果
++
++本机 Compose 应用保持运行，入口为 `http://localhost:8080/reliefmatch/`。页面、`app.css`、`app.js`、`i18n.js` 和 `/api/health/ready` 均返回 HTTP 200。
++
++PowerShell HTTP 联调用 `coord-demo`、`shelter-demo` 和 `supplier-demo` 完成了以下步骤。
++
++- 三类账号登录、`/auth/me` 会话恢复及四类列表请求。
++- 供应商不能创建需求，站点不能登记物资，两项均返回 403。
++- 站点创建需求，供应商创建批次。
++- 协调员读取 balanced 与 urgency-first 两种推荐结果，并选中本次新增的匹配对。
++- 创建分配，状态从 `PENDING_DELIVERY` 依次更新为 `IN_TRANSIT` 和 `DELIVERED`。
++- 核对站点看到需求已满足、供应商库存扣减、各角色看到分配状态更新。
++- 三个角色收到 JMS 通知并将通知标为已读。
++- 三个角色分别登出，登出后旧令牌均返回 401。
++
++一次成功的手动流程创建了需求 `d5022c72-9a5d-4ee8-a86e-2d5286aaaf6e`、批次 `59f6c437-f7d0-44e5-9f7b-cad678a07568` 和分配 `08ce3614-73cd-47c5-9171-3a649df6fb97`。这些记录保留在本地演示数据库中。此前失败探测创建的未分配需求也被本次成功流程复用。Maven 集成流程在同一持久卷中追加了随机测试数据，未删除数据库卷。
++
++运行 `node --check reliefmatch/src/main/webapp/app.js` 和 `node --test scripts/check-i18n.mjs`，脚本语法通过，三项中英文词条检查通过。
++
++运行 `reliefmatch/scripts/verify.ps1 -DockerBuildKit 0`，12 项单元测试和 8 项集成测试全部通过，零失败、零错误、零跳过。集成测试包括 API 端到端 1 项、Artemis 2 项、Outbox 3 项和 PostgreSQL 2 项。定向复核 `ApplicationEndToEndIT` 也通过，包含新加的登出令牌撤销断言。
++
++首次强制构建尝试拉取 `moby/buildkit:buildx-stable-1` 时，Docker Desktop 无法连接 Docker Hub。使用项目验证脚本的 `-DockerBuildKit 0` classic builder 后，镜像构建和完整测试通过。
++
++## 阻塞项与范围限制
++
++当前本地演示用户流程没有发现未解决的接口阻塞。协调员需求表单的目标组织仍固定为 `shelter-01`，适用于当前只有一个演示站点的数据集。
++
++此次按用户要求使用终端验证，没有进行浏览器渲染检查。视觉布局、窄屏表现、真实表单提交交互及键盘可访问性仍未由本次验证确认。
++
++根目录 GitHub Actions 仍构建并发布第一阶段 WAR。整合后的页面和 API 位于第二阶段 `reliefmatch/` WAR。将本地改动直接推到触发自动发布的 `master` 前，需要先完成发布目标切换，否则公开演示仍会发布没有控制台页面的根目录 WAR。
++
++## 证据
++
++- 实际改动见 `reliefmatch/src/main/webapp/`、`reliefmatch/src/main/java/org/reliefmatch/api/AuthResource.java` 和 `reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java`。
++- 构建测试报告由 `reliefmatch/target/surefire-reports/` 和 `reliefmatch/target/failsafe-reports/` 生成，目录受 Git 忽略规则排除。
++- 当前记录将与实现一起提交。提交 ID 和 `git show` 变更快照随后补入根目录 `AI4SE.md`。
+diff --git "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md" "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
+index ea88424..1b1d00c 100644
+--- "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
++++ "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
+@@ -26,7 +26,7 @@ Outbox 发送器 → 持久 JMS 队列 → 消费者 → 站内通知
+ 
+ 这些文档中的细节已通过三位成员审核，作为第二阶段实现输入。原基线的业务要求优先，实施时仍需记录必要的技术调整。不得把设计稿写成已运行的应用、数据库连接或通过的测试。
+ 
+-仓库当前包含两个独立 Maven WAR 项目。根目录 `pom.xml`、`src/` 和顶层 `README.md` 对应第一阶段供方/受助点演示应用。`reliefmatch/` 自有 `pom.xml`、源码、Compose 配置和验证脚本，对应本交接文档描述的完整第二阶段业务应用。2026-12-18 远端 PR #2 将双语控制台页面合入根项目，因此当前两个 WAR 各有一套浏览器界面。它们属于两条并存的应用线，长期整合方式仍待团队决定。`.github/workflows/verify.yml` 只构建、集成验证和部署根目录项目的 `ROOT.war`，不会验证 `reliefmatch/`。第二阶段应用须通过 `reliefmatch/scripts/verify.ps1` 单独验证。
++仓库保留两个 Maven WAR 项目。根目录项目是第一阶段供方/受助点库存 API，`reliefmatch/` 是完整第二阶段业务应用，包含需求、推荐、分配、Outbox/JMS 和通知功能。刘鸿铭的双语控制台已迁入 `reliefmatch/src/main/webapp/` 并作为唯一维护的浏览器界面，根 WAR 不再打包页面。根项目仍由现有 CI 和部署流程构建，`reliefmatch/` 通过 `reliefmatch/scripts/verify.ps1` 单独验证。当前共享远端部署仍指向根 WAR，切换部署产物到第二阶段应用尚未进行。
+ 
+ ## 当前阶段完成情况
+ 
+diff --git a/reliefmatch/README.md b/reliefmatch/README.md
+index 40f48ee..5967362 100644
+--- a/reliefmatch/README.md
++++ b/reliefmatch/README.md
+@@ -14,6 +14,8 @@ The container build uses WildFly 42.0.1.Final on Java 21 with `standalone-full.x
+ 
+ From this directory first run `mvn -B clean package`, then run `docker compose up --build -d --wait`. Check `docker compose ps` and `docker compose logs -f app`. Open [http://localhost:8080/reliefmatch](http://localhost:8080/reliefmatch). The readiness endpoint checks the live PostgreSQL datasource at [http://localhost:8080/reliefmatch/api/health/ready](http://localhost:8080/reliefmatch/api/health/ready). The demo clock defaults to the fixed date `2026-12-14` for reproducibility. Set `BUSINESS_DATE` to another ISO date when preparing a different exercise. The default should be updated when the course demonstration date changes.
+ 
++The browser application uses the bilingual coordination console from the first-stage project. English and Simplified Chinese are available from Settings. The console calls this application's bearer-token API for login, role-scoped data, recommendations, allocation updates, and notification read status. No page action substitutes local demo data for a server response.
++
+ The application applies versioned SQL migrations on startup and inserts synthetic organizations, one demand and one supply batch. Demo accounts are `coord-demo`, `shelter-demo`, and `supplier-demo`. The local-only default password is `DemoOnly-Password-123!`. Override it on first database initialization with `DEMO_PASSWORD`. Do not use demo credentials or the Compose database password outside a local isolated demo. After changing `DEMO_PASSWORD`, remove the old demo database volume before first startup so existing account hashes are replaced.
+ 
+ Log in with `POST /reliefmatch/api/auth/login` and a JSON body such as:
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/AuthResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/AuthResource.java
+index 7c59f1d..131a4fb 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/api/AuthResource.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/AuthResource.java
+@@ -42,7 +42,7 @@ public class AuthResource {
+         });
+     }
+ 
+-    @POST @Path("/logout")
++    @POST @Path("/logout") @Consumes(MediaType.WILDCARD)
+     public Response logout(){
+         String auth=headers.getHeaderString("Authorization");
+         if(auth!=null&&auth.startsWith("Bearer ")) database.transaction(connection->{
+diff --git a/reliefmatch/src/main/webapp/app.css b/reliefmatch/src/main/webapp/app.css
+index 6bfbf3c..6a7af00 100644
+--- a/reliefmatch/src/main/webapp/app.css
++++ b/reliefmatch/src/main/webapp/app.css
+@@ -1 +1,78 @@
+-:root{font-family:Inter,"Segoe UI",sans-serif;color:#12221f;background:#f3f6f3;--green:#176b57;--mint:#dcefe8;--line:#dbe4df;--muted:#60716c}*{box-sizing:border-box}body{margin:0}header{background:#123c35;color:#fff;padding:30px max(24px,calc((100vw - 1120px)/2));display:flex;justify-content:space-between;align-items:center}header small{letter-spacing:.16em;color:#a4d6c7}header h1{margin:6px 0;font-size:32px}header p{margin:0;color:#c3ddd4}main{max-width:1120px;margin:32px auto;padding:0 20px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px;margin-bottom:18px;box-shadow:0 8px 26px #12221f08}#login{max-width:440px;margin:64px auto}form{display:grid;gap:14px}label{display:grid;gap:6px;font-size:14px;color:#4c5e58}input,select{font:inherit;padding:11px 12px;border:1px solid #cbd8d2;border-radius:8px;background:#fff}button{font:inherit;font-weight:600;color:#fff;background:var(--green);border:0;padding:11px 16px;border-radius:8px;cursor:pointer}button.secondary{background:#e5f1ec;color:#175946}button.danger{background:#a23838}nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}nav button{background:#fff;color:#33564c;border:1px solid var(--line)}nav button.active{background:var(--green);color:#fff}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.stat{padding:18px;background:#f6faf7;border-radius:10px}.stat strong{display:block;font-size:24px;color:var(--green)}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{text-align:left;padding:11px;border-bottom:1px solid var(--line);font-size:14px}th{color:var(--muted);font-weight:600}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.toolbar input,.toolbar select{min-width:130px}.muted{color:var(--muted)}.error{color:#a23838;min-height:1.2em}.pill{display:inline-block;padding:4px 9px;border-radius:20px;background:var(--mint);color:#176b57;font-size:12px}footer{text-align:center;color:#72817c;padding:28px;font-size:13px}@media(max-width:600px){header{padding:22px 18px}table{display:block;overflow:auto}}
++:root{--ink:#eaf5f7;--muted:#94abb2;--bg:#071521;--panel:#0d202d;--panel-2:#112a38;--line:#1b3b49;--cyan:#59e2d3;--cyan-dark:#1fb9b1;--coral:#ff795e;--yellow:#ffc96b;--green:#70db9c;--shadow:0 24px 60px rgba(0,0,0,.24);--radius:18px;font-family:'DM Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg)}
++*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg)}body{font-size:14px;line-height:1.5}button,input,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid rgba(89,226,211,.42);outline-offset:2px}.hidden{display:none!important}.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.svg-sprite{position:absolute;width:0;height:0;overflow:hidden}.muted{color:var(--muted)}
++.login-screen{min-height:100vh;display:grid;grid-template-columns:1fr 470px;gap:8vw;align-items:center;padding:5vw 10vw;position:relative;overflow:hidden;background:radial-gradient(circle at 12% 18%,rgba(35,117,132,.22),transparent 33%),radial-gradient(circle at 76% 90%,rgba(255,121,94,.13),transparent 32%),var(--bg)}.login-screen:before{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(94,175,180,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(94,175,180,.055) 1px,transparent 1px);background-size:76px 76px;mask-image:linear-gradient(120deg,black,transparent 66%);pointer-events:none}.login-copy,.login-card{position:relative;z-index:1}.brand-mark{font-family:'Space Grotesk',sans-serif;font-size:20px;font-weight:700;letter-spacing:-.04em;display:flex;align-items:center;gap:10px}.brand-dot{width:11px;height:11px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 6px rgba(89,226,211,.1),0 0 24px rgba(89,226,211,.7);display:inline-block}.login-copy{max-width:680px}.eyebrow,.card-kicker,.sidebar-section-label{font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:var(--cyan);font-weight:700}.login-copy .eyebrow{margin-top:120px;margin-bottom:22px}.login-copy h1{font-family:'Space Grotesk',sans-serif;font-size:clamp(46px,6vw,88px);line-height:.99;letter-spacing:-.075em;margin:0;color:#eaf6f6}.login-copy h1 em{color:var(--coral);font-style:normal}.login-lede{font-size:18px;line-height:1.55;color:#a7bcc0;max-width:450px;margin:28px 0 38px}.signal-row{display:flex;gap:11px;align-items:center;color:#9fb9bc;font-size:12px}.signal-pulse,.status-dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 5px rgba(112,219,156,.1)}.signal-sep{width:4px;height:4px;border-radius:50%;background:#56727a}.login-orbit{position:absolute;border:1px solid rgba(89,226,211,.15);border-radius:50%;pointer-events:none}.orbit-one{width:720px;height:720px;right:-200px;top:-280px}.orbit-two{width:1000px;height:1000px;right:-360px;top:-420px;border-color:rgba(255,121,94,.12)}
++.login-card{background:rgba(13,32,45,.85);backdrop-filter:blur(24px);border:1px solid rgba(153,218,217,.18);border-radius:24px;padding:34px;box-shadow:var(--shadow)}.login-card h2{font-family:'Space Grotesk',sans-serif;font-size:32px;letter-spacing:-.045em;margin:10px 0 5px}.login-card .muted{margin:0 0 28px}.field-label{display:block;color:#c5d6d8;font-weight:600;margin:16px 0 7px;font-size:13px}.text-input,.select-input{width:100%;height:48px;border:1px solid #244554;background:#091a25;color:var(--ink);border-radius:10px;padding:0 14px;transition:border .18s,box-shadow .18s}.text-input::placeholder{color:#617b82}.text-input:focus,.select-input:focus{border-color:var(--cyan);box-shadow:0 0 0 4px rgba(89,226,211,.1);outline:0}.password-wrap{position:relative}.password-wrap .text-input{padding-right:48px}.password-toggle{position:absolute;right:8px;top:7px;height:34px;width:34px;color:var(--muted);background:transparent;border:0}.field-error{min-height:0;color:#ff9d8b;font-size:12px;margin-top:5px}.primary-button{height:48px;border:0;border-radius:10px;background:var(--cyan);color:#062026;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:0 20px;transition:transform .18s,background .18s,box-shadow .18s}.primary-button:hover{background:#78efe2;transform:translateY(-1px);box-shadow:0 8px 24px rgba(89,226,211,.18)}.primary-button.full{width:100%;margin-top:23px}.demo-accounts{border-top:1px solid var(--line);margin-top:27px;padding-top:20px}.demo-title{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#708c91;margin-bottom:11px}.demo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.demo-grid button{height:34px;color:#a9c9ca;background:#102b37;border:1px solid #1b4652;border-radius:7px;font-size:12px}.demo-grid button:hover{color:var(--cyan);border-color:var(--cyan)}.login-note{font-size:11px;color:#6f8b90;text-align:center;margin:22px 0 0}.lock-dot{color:var(--cyan);margin-right:5px}
++.workspace{display:flex;min-height:100vh;background:#081723}.sidebar{width:250px;flex:0 0 250px;border-right:1px solid var(--line);padding:28px 18px 18px;display:flex;flex-direction:column;background:#081923}.sidebar-brand{display:flex;align-items:center;justify-content:space-between;padding:0 8px}.sidebar-brand .brand-mark{font-size:18px}.version-chip{font-size:10px;color:#6f9399;border:1px solid #234651;border-radius:20px;padding:3px 7px}.sidebar-rule{height:1px;background:var(--line);margin:29px 8px 25px}.sidebar-section-label{color:#67858b;font-size:10px;padding:0 12px;margin-bottom:10px}.main-nav{display:flex;flex-direction:column;gap:4px}.nav-item{display:flex;align-items:center;gap:12px;color:#89a4aa;text-decoration:none;border:0;background:transparent;width:100%;height:46px;padding:0 12px;border-radius:10px;text-align:left;transition:background .18s,color .18s}.nav-item:hover{background:#102a36;color:var(--ink)}.nav-item.active{background:linear-gradient(90deg,rgba(89,226,211,.16),rgba(89,226,211,.04));color:var(--cyan);box-shadow:inset 3px 0 0 var(--cyan)}.nav-label{flex:1}.nav-count{font-size:11px;background:#183a47;color:#9bbfc0;border-radius:12px;padding:2px 7px}.sidebar-bottom{margin-top:auto}.network-card{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #1b3b49;border-radius:12px;margin-bottom:15px;background:#0c222d}.network-icon{width:31px;height:31px;background:rgba(89,226,211,.12);border-radius:9px;display:grid;place-items:center;color:var(--cyan)}.network-card strong,.network-card span{display:block}.network-card strong{font-size:11px}.network-card div:nth-child(2) span{color:#6f9399;font-size:10px}.network-card .status-dot{margin-left:auto}.user-chip{width:100%;display:flex;align-items:center;gap:10px;border:0;border-top:1px solid var(--line);padding:16px 8px 3px;color:var(--ink);background:transparent;text-align:left}.avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#173f4a;color:var(--cyan);font-size:11px;font-weight:700}.user-meta{flex:1;min-width:0}.user-meta strong,.user-meta span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.user-meta strong{font-size:12px}.user-meta span{font-size:10px;color:#749298}.user-menu-dots{color:#718b91;letter-spacing:2px}.main-content{flex:1;min-width:0}.mobile-menu{display:none;border:0;background:transparent;color:var(--cyan);font-size:21px;padding:5px}.topbar{height:82px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 42px}.breadcrumb{display:flex;align-items:center;gap:10px;color:#628087;font-size:13px}.breadcrumb strong{color:#e2f0ef;font-weight:500}.top-actions{display:flex;align-items:center;gap:18px}.top-icon,.notification-button{border:0;background:transparent;color:#75949b;position:relative;width:35px;height:35px;font-size:24px}.top-icon:hover,.notification-button:hover{color:var(--cyan)}.notification-button .icon{width:19px}.notification-count{position:absolute;right:2px;top:1px;width:16px;height:16px;background:var(--coral);color:#fff;border-radius:50%;font-size:9px;display:grid;place-items:center;border:2px solid #081723}.top-date{font-size:10px;letter-spacing:.1em;color:#6d878d}.top-date span{display:inline-block;width:4px;height:4px;background:var(--cyan);border-radius:50%;margin:0 8px 2px}.demo-banner{margin:20px 42px 0;border:1px solid rgba(255,201,107,.25);background:rgba(255,201,107,.08);color:#e4c98b;min-height:38px;border-radius:9px;display:flex;align-items:center;padding:0 13px;gap:9px;font-size:12px}.demo-banner-dot{width:7px;height:7px;border-radius:50%;background:var(--yellow)}.demo-banner button{margin-left:auto;background:transparent;border:0;color:#b99d62;font-size:18px}.page-content{padding:40px 42px 64px;max-width:1500px}.page-heading{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:32px}.page-heading h1{font-family:'Space Grotesk',sans-serif;font-size:40px;letter-spacing:-.06em;line-height:1.05;margin:0 0 8px}.page-heading p{margin:0;color:var(--muted);font-size:14px}.section-label{font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:#6e8f95;margin:0 0 13px}.dashboard-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}.stat-card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}.stat-card{padding:21px 20px;position:relative;overflow:hidden}.stat-card:after{content:'';position:absolute;width:90px;height:90px;border:1px solid rgba(89,226,211,.12);border-radius:50%;right:-28px;bottom:-42px}.stat-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:#163842;color:var(--cyan);margin-bottom:22px}.stat-card:nth-child(2) .stat-icon{color:var(--coral);background:#3a2931}.stat-card:nth-child(3) .stat-icon{color:var(--yellow);background:#39352b}.stat-card:nth-child(4) .stat-icon{color:var(--green);background:#1a3935}.stat-value{font-family:'Space Grotesk',sans-serif;font-size:32px;letter-spacing:-.05em}.stat-name{color:#79959a;font-size:12px;margin-top:2px}.stat-trend{font-size:11px;color:var(--green);margin-top:12px}.stat-trend.warn{color:var(--yellow)}.columns-2{display:grid;grid-template-columns:1.25fr .75fr;gap:18px}.panel{padding:22px}.panel-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}.panel-title{font-family:'Space Grotesk',sans-serif;font-size:17px;letter-spacing:-.03em}.panel-subtitle{font-size:12px;color:#708c92;margin-top:3px}.text-button{background:transparent;border:0;color:var(--cyan);font-size:12px;padding:5px}.text-button:hover{text-decoration:underline}.activity-list{display:flex;flex-direction:column}.activity-item{display:flex;gap:13px;padding:14px 0;border-bottom:1px solid #173441}.activity-item:last-child{border-bottom:0;padding-bottom:0}.activity-marker{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:#173642;color:var(--cyan);flex:none}.activity-marker.warn{background:#403528;color:var(--yellow)}.activity-copy{flex:1;min-width:0}.activity-copy strong{font-size:12px;font-weight:600}.activity-copy p{color:#7d969b;font-size:11px;margin:2px 0 0}.activity-time{color:#58777e;font-size:10px;white-space:nowrap}.coverage-chart{display:flex;align-items:flex-end;gap:12px;height:175px;padding:14px 3px 24px;border-bottom:1px solid #1a3b46;position:relative}.chart-line{position:absolute;left:0;right:0;border-top:1px dashed rgba(116,173,177,.16)}.chart-line.one{top:34px}.chart-line.two{top:89px}.chart-line.three{top:144px}.bar-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end;position:relative;z-index:1}.bar{width:100%;max-width:28px;background:linear-gradient(180deg,var(--cyan),#278e98);border-radius:5px 5px 2px 2px;min-height:10px}.bar-label{font-size:10px;color:#6c8c93}.chart-caption{font-size:11px;color:#759298;margin-top:13px}.insight-card{background:linear-gradient(135deg,#12343b,#123045);border:1px solid #1b5660;border-radius:14px;padding:19px;margin-top:18px}.insight-card .eyebrow{font-size:10px}.insight-card h3{font-family:'Space Grotesk',sans-serif;margin:8px 0 5px;font-size:20px}.insight-card p{color:#9bbabd;font-size:12px;margin:0;line-height:1.6}.insight-card b{color:var(--cyan)}
++.table-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:18px}.search-wrap{position:relative;flex:1;max-width:300px}.search-wrap .icon{position:absolute;left:12px;top:13px;color:#64838a}.search-wrap input{padding-left:38px;height:42px}.filter-button{height:42px;border:1px solid var(--line);background:#102732;color:#97b1b5;padding:0 13px;border-radius:9px;display:flex;align-items:center;gap:8px}.data-table{width:100%;border-collapse:collapse}.data-table th{text-align:left;color:#69868d;font-size:10px;letter-spacing:.09em;text-transform:uppercase;font-weight:600;padding:0 14px 12px}.data-table td{padding:15px 14px;border-top:1px solid #183542;color:#bad0d0;font-size:12px}.data-table tbody tr:hover{background:rgba(89,226,211,.035)}.data-table td:first-child,.data-table th:first-child{padding-left:2px}.item-name{display:flex;align-items:center;gap:9px;color:#e1eeee;font-weight:600}.item-swatch{width:8px;height:8px;border-radius:50%;background:var(--cyan)}.item-swatch.food{background:var(--yellow)}.item-swatch.blanket{background:var(--coral)}.status-pill{display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:4px 9px;font-size:10px;background:#18363e;color:#96d8d3}.status-pill.warning{background:#3c3428;color:#f1c477}.status-pill.danger{background:#432c32;color:#ff9a87}.status-pill.success{background:#1d3b35;color:#8be1b0}.mini-progress{height:5px;width:80px;border-radius:5px;background:#1b3a43;overflow:hidden}.mini-progress span{display:block;height:100%;background:var(--cyan);border-radius:inherit}.empty-state{text-align:center;padding:62px 20px;color:#779197}.empty-state .stat-icon{margin:0 auto 14px}.empty-state h3{color:#bbd0d1;font-family:'Space Grotesk',sans-serif;margin:0 0 5px}.empty-state p{font-size:12px;margin:0}
++.form-layout{display:grid;grid-template-columns:1fr .75fr;gap:18px}.form-panel{max-width:740px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.form-actions{display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--line);margin-top:22px;padding-top:20px}.secondary-button{height:44px;border:1px solid #2a5260;border-radius:9px;color:#a5c0c1;background:transparent;padding:0 17px}.secondary-button:hover{border-color:var(--cyan);color:var(--cyan)}.helper-card{padding:22px;background:linear-gradient(150deg,#102d39,#0d222e);border:1px solid #1d4754;border-radius:var(--radius);height:max-content}.helper-card h3{font-family:'Space Grotesk',sans-serif;margin:0 0 10px}.helper-card p{color:#86a4a8;font-size:12px;line-height:1.7}.helper-rule{height:1px;background:#1d4754;margin:20px 0}.rule-row{display:flex;gap:10px;align-items:flex-start;margin:13px 0}.rule-number{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:rgba(89,226,211,.12);color:var(--cyan);font-size:11px;flex:none}.rule-row span:last-child{font-size:12px;color:#91acb0}
++.settings-layout{display:grid;grid-template-columns:1fr .65fr;gap:18px;max-width:980px}.settings-panel{min-height:310px}.language-options{display:grid;gap:10px;margin-top:6px}.language-option{display:flex;align-items:center;gap:13px;width:100%;padding:15px;border:1px solid #214652;border-radius:12px;background:#0a1c27;color:var(--ink);text-align:left;transition:border .18s,background .18s,transform .18s}.language-option:hover{border-color:#4c8f91;transform:translateY(-1px)}.language-option.active{border-color:var(--cyan);background:#102e35;box-shadow:inset 3px 0 0 var(--cyan)}.language-flag{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:#173d47;color:var(--cyan);font-family:'Space Grotesk',sans-serif;font-size:11px;font-weight:700}.language-option strong,.language-option small{display:block}.language-option strong{font-size:13px}.language-option small{font-size:11px;color:#78959b;margin-top:3px}.language-option>span:nth-child(2){flex:1}.language-check{color:var(--cyan);font-size:20px;min-width:20px;text-align:center}.settings-footnote{border-top:1px solid var(--line);margin-top:21px;padding-top:16px;color:#759298;font-size:11px}
++.recommendation-layout{display:grid;grid-template-columns:1.1fr .9fr;gap:18px}.weight-switch{display:flex;align-items:center;gap:6px;background:#091b26;border:1px solid #1d414d;padding:4px;border-radius:9px}.weight-switch button{border:0;background:transparent;color:#78959b;border-radius:6px;padding:7px 11px;font-size:11px}.weight-switch button.active{background:#1d4b51;color:var(--cyan)}.score-row{display:grid;grid-template-columns:1fr 110px 110px;gap:16px;align-items:center;padding:15px 0;border-bottom:1px solid #183542}.score-row:last-child{border-bottom:0}.score-copy strong{font-size:12px}.score-copy span{display:block;font-size:11px;color:#759298;margin-top:2px}.score-bar{height:7px;border-radius:8px;background:#1a3943;overflow:hidden}.score-bar span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--cyan),#8be1b0)}.score-value{font-family:'Space Grotesk',sans-serif;font-size:20px;text-align:right}.score-weight{text-align:right;color:#7b989e;font-size:11px}.weight-compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}.weight-card{padding:15px;border:1px solid #214652;border-radius:12px;background:#0b202b}.weight-card.highlight{border-color:#30716e;background:#102e34}.weight-card strong{display:block;font-family:'Space Grotesk',sans-serif}.weight-card span{display:block;font-size:11px;color:#79979b;margin-top:4px}.weight-card b{display:block;font-size:25px;margin-top:15px;color:var(--cyan)}.allocation-stepper{display:flex;justify-content:space-between;position:relative;margin:6px 0 26px}.allocation-stepper:before{content:'';position:absolute;left:20px;right:20px;top:14px;height:1px;background:#27505b}.step{position:relative;z-index:1;text-align:center;background:var(--panel);padding:0 6px;color:#6b888e;font-size:10px}.step span{width:28px;height:28px;border-radius:50%;border:1px solid #35616a;background:#0c2732;display:grid;place-items:center;margin:0 auto 6px}.step.active{color:var(--cyan)}.step.active span{border-color:var(--cyan);color:var(--cyan);background:#153c42}.notice-list{display:flex;flex-direction:column;gap:10px}.notice-card{display:flex;gap:12px;padding:14px;border:1px solid #1b3d49;border-radius:11px;background:#0d232f}.notice-card.unread{border-left:3px solid var(--cyan)}.notice-card .notice-icon{width:30px;height:30px;display:grid;place-items:center;background:#173940;border-radius:50%;color:var(--cyan);flex:none}.notice-card strong{font-size:12px}.notice-card p{margin:3px 0 0;color:#809ba0;font-size:11px}.notice-card time{display:block;color:#5e7b82;font-size:10px;margin-top:6px}
++.toast-region{position:fixed;right:26px;bottom:24px;z-index:20;display:flex;flex-direction:column;gap:9px}.toast{min-width:280px;max-width:360px;padding:14px 16px;border:1px solid #2b5d5e;background:#102e35;color:#d8efec;border-radius:10px;box-shadow:var(--shadow);font-size:12px;animation:toast-in .25s ease both}.toast.error{border-color:#70473f;background:#38252b}.toast strong{display:block;margin-bottom:3px}@keyframes toast-in{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}
++.spinner{width:15px;height:15px;border:2px solid rgba(6,32,38,.25);border-top-color:#062026;border-radius:50%;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
++.modal-backdrop{position:fixed;inset:0;z-index:30;background:rgba(1,9,15,.72);backdrop-filter:blur(7px);display:grid;place-items:center;padding:20px;animation:fade-in .18s ease both}.modal-card{width:min(100%,530px);background:#0e2431;border:1px solid #28505c;border-radius:20px;padding:28px;box-shadow:0 30px 90px rgba(0,0,0,.5);animation:modal-in .22s cubic-bezier(.2,.8,.2,1) both}.modal-card h2{font-family:'Space Grotesk',sans-serif;font-size:26px;letter-spacing:-.05em;margin:7px 0 4px}.modal-eyebrow{font-size:10px;letter-spacing:.15em;font-weight:700;color:var(--cyan)}.modal-card .muted{margin:0 0 20px;font-size:12px}.modal-stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:24px 0}.modal-stat-grid>div{background:#0a1b26;border:1px solid #1d3e4a;border-radius:11px;padding:14px}.modal-stat-grid b{font-family:'Space Grotesk',sans-serif;font-size:23px;display:block}.modal-stat-grid span{font-size:10px;color:#78949a}.modal-actions{display:flex;justify-content:flex-end;align-items:center;gap:9px;border-top:1px solid #1a3944;margin-top:22px;padding-top:18px}.modal-actions .primary-button,.modal-actions .secondary-button{height:42px}.modal-actions .primary-button .icon{margin-left:4px}.pref-row{display:flex;align-items:center;justify-content:space-between;padding:15px 0;border-top:1px solid #183542;cursor:pointer}.pref-row strong,.pref-row small{display:block}.pref-row strong{font-size:12px}.pref-row small{font-size:10px;color:#739096;margin-top:3px}.pref-row input{position:absolute;opacity:0;width:1px;height:1px}.switch{width:38px;height:22px;border-radius:14px;background:#29444c;position:relative;transition:background .18s}.switch:after{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;background:#93abad;border-radius:50%;transition:transform .18s,background .18s}.pref-row input:checked+.switch{background:#1e756f}.pref-row input:checked+.switch:after{transform:translateX(16px);background:var(--cyan)}.pref-row input:focus-visible+.switch{outline:3px solid rgba(89,226,211,.42);outline-offset:2px}.table-scroll{overflow:auto}.table-scroll .data-table{min-width:780px}.page-heading .primary-button .icon{margin-right:2px}.data-table small{font-size:10px}.score-value small{font-family:'DM Sans',sans-serif;font-size:10px;color:#718a90;margin-left:2px}.score-copy{min-width:0}.score-row .score-weight b{font-size:12px;color:#c3e7e3}.form-panel .field-label{margin-top:14px}.form-panel .select-input{height:48px}.login-card .primary-button .icon{margin-left:auto}.demo-grid button:active,.primary-button:active{transform:scale(.985)}
++@keyframes fade-in{from{opacity:0}to{opacity:1}}@keyframes modal-in{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
++@media(max-width:1100px){.login-screen{grid-template-columns:1fr 410px;gap:5vw;padding:5vw}.dashboard-grid{grid-template-columns:repeat(2,1fr)}.columns-2,.form-layout,.recommendation-layout,.settings-layout{grid-template-columns:1fr}.page-content{padding:32px 26px}.topbar{padding:0 26px}.demo-banner{margin-left:26px;margin-right:26px}}
++@media(max-width:760px){.login-screen{display:block;padding:30px 20px}.login-copy .eyebrow{margin-top:80px}.login-copy h1{font-size:52px}.login-card{margin-top:44px;padding:25px}.sidebar{position:fixed;z-index:10;left:-270px;transition:left .2s;height:100vh}.sidebar.open{left:0}.main-content{width:100%}.topbar{height:70px;padding:0 16px}.top-date{display:none}.breadcrumb{font-size:12px}.top-actions{gap:4px}.page-content{padding:28px 16px 50px}.page-heading{display:block}.page-heading .primary-button{margin-top:18px}.page-heading h1{font-size:34px}.dashboard-grid{grid-template-columns:1fr 1fr;gap:10px}.stat-card{padding:16px}.stat-value{font-size:25px}.panel{padding:16px}.data-table{display:block;overflow-x:auto;white-space:nowrap}.form-grid{grid-template-columns:1fr}.weight-compare{grid-template-columns:1fr}.mobile-menu{display:block}.topbar:before{display:none}.login-copy .brand-mark{font-size:18px}}
++@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
++
++.settings-layout{grid-template-columns:minmax(0,640px)}.settings-panel .panel-title{margin:0}.language-option:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
++
++
++/* One heading and one action area per screen. */
++.login-screen{display:grid;grid-template-columns:minmax(0,430px);place-content:center;gap:0;padding:clamp(16px,6vw,60px);min-height:100dvh}
++.login-card{padding:clamp(20px,5vw,34px)}
++.login-card h1{font-family:'Space Grotesk',system-ui,sans-serif;font-size:clamp(27px,5vw,34px);line-height:1.2;margin:28px 0 22px}
++.demo-title{color:var(--muted);font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;margin:0 0 10px}
++.demo-grid button{min-height:40px;height:auto;padding:5px 6px}
++.topbar{justify-content:flex-end;height:64px}
++.top-actions{gap:12px}
++.demo-badge{background:#3c3428;color:#ffd691;border:1px solid #624e30;border-radius:6px;font-size:12px;padding:4px 8px}
++.page-heading{align-items:center;gap:16px}
++.page-heading h1{margin:0}
++.panel-title{margin:0}
++.settings-panel,.weight-options{min-inline-size:0}
++.settings-panel{max-width:560px;margin:0;padding:16px 20px 20px;min-height:0}
++.settings-panel legend,.weight-options legend{font-weight:700;padding:0 6px}
++.weight-options{margin:0;padding:0;border:0}
++.weight-options legend{padding:0;margin-bottom:8px}
++.choice-grid,.language-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
++.choice-option{min-height:48px;display:flex;align-items:center;gap:9px;padding:10px 12px;border:1px solid #2a5260;border-radius:9px;background:#0a1c27;color:var(--ink);cursor:pointer}
++.choice-option:hover,.choice-option:has(:checked){border-color:var(--cyan)}
++.choice-option:has(:checked){background:#112e35}
++.choice-option input{margin:0;flex:none;accent-color:var(--cyan);width:16px;height:16px}
++.choice-option strong{margin-inline-start:auto;white-space:nowrap}
++.match-panel{max-width:900px}
++.match-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
++.match-header h2{font-size:18px;margin:0}
++.match-header p{color:var(--muted);margin:3px 0 0}
++.match-header .status-pill{flex:none}
++.match-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:17px 0 23px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
++.match-summary div{padding:10px 12px;background:#0a1c27}
++.match-summary dt{font-size:12px;color:var(--muted)}
++.match-summary dd{font-size:16px;font-weight:700;margin:3px 0 0;overflow-wrap:anywhere}
++.factors-table{margin-top:24px}
++.factors-table caption{text-align:start;font-weight:700;margin-bottom:12px}
++.factors-table thead th,.factors-table tbody th{padding:9px 8px;text-align:start}
++.factors-table tbody th{border-top:1px solid var(--line);font-size:12px;color:var(--ink);letter-spacing:0;text-transform:none}
++.factors-table tbody th span{display:block;font-weight:400;color:var(--muted)}
++.factors-table td{padding:9px 8px;white-space:nowrap}
++.modal-card{color:var(--ink);max-height:calc(100dvh - 32px);overflow:auto}
++.modal-card::backdrop{background:rgba(1,9,15,.72);backdrop-filter:blur(5px)}
++.modal-card h2{margin-block-start:0}
++.modal-card .field-error:empty{display:none}
++.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
++.category-stat-labels{display:flex;flex-wrap:wrap;gap:8px 18px;margin:-12px 0 22px;color:var(--muted);font-size:11px}
++.category-stat-labels span{white-space:nowrap}
++.panel>.empty-state{padding:34px 16px}
++@media(max-width:760px){
++  .topbar{justify-content:space-between}
++  .sidebar{top:64px;height:calc(100dvh - 64px);visibility:hidden;overflow:auto}
++  .sidebar.open{visibility:visible}
++  .page-heading{display:flex;align-items:flex-start;flex-wrap:wrap}
++  .page-heading .primary-button{margin:0}
++  .factors-table{display:table;white-space:normal}
++  .choice-grid{grid-template-columns:1fr}
++  .match-summary div{padding:8px}
++  .match-summary dd{font-size:14px}
++  .form-actions,.modal-actions{flex-wrap:wrap}
++}
+diff --git a/reliefmatch/src/main/webapp/app.js b/reliefmatch/src/main/webapp/app.js
+index 45ab572..607488c 100644
+--- a/reliefmatch/src/main/webapp/app.js
++++ b/reliefmatch/src/main/webapp/app.js
+@@ -1,14 +1,695 @@
+-const base='/reliefmatch/api';let token=sessionStorage.getItem('rm-token')||'';let me=null;let active='需求';
+-const $=s=>document.querySelector(s);const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+-async function api(path,options={}){const headers={'Content-Type':'application/json',...(options.headers||{})};if(token)headers.Authorization=`Bearer ${token}`;const res=await fetch(base+path,{...options,headers});if(res.status===401&&path!='/auth/login'){logout();throw Error('登录已过期，请重新登录')}if(res.status===204)return null;const body=await res.json().catch(()=>null);if(!res.ok)throw Error(body?.message||`请求失败 (${res.status})`);return body}
+-$('#login-form').addEventListener('submit',async e=>{e.preventDefault();$('#login-error').textContent='';const data=Object.fromEntries(new FormData(e.currentTarget));try{const result=await api('/auth/login',{method:'POST',body:JSON.stringify(data)});token=result.accessToken;sessionStorage.setItem('rm-token',token);me=result.user;showWorkspace()}catch(err){$('#login-error').textContent=err.message}});
+-function logout(){if(token)api('/auth/logout',{method:'POST'}).catch(()=>{});sessionStorage.removeItem('rm-token');token='';me=null;$('#workspace').hidden=true;$('#login').hidden=false;$('#identity').textContent=''}
+-function showWorkspace(){if(!me)return;$('#login').hidden=true;$('#workspace').hidden=false;$('#identity').innerHTML=`<span class="pill">${esc(me.role)}</span> ${esc(me.username)} <button id="logout" class="secondary">退出</button>`;$('#logout').onclick=logout;const labels=me.role==='COORDINATOR'?['需求','物资','推荐','分配','通知']:me.role==='SHELTER'?['需求','物资','分配','通知']:['需求','物资','分配','通知'];$('#tabs').innerHTML=labels.map(x=>`<button class="${x===active?'active':''}" data-tab="${x}">${x}</button>`).join('');$('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{active=b.dataset.tab;showWorkspace();loadTab()});loadTab()}
+-function section(title,body){$('#content').innerHTML=`<section class="card"><h2>${title}</h2>${body}</section>`}
+-async function loadTab(){try{if(active==='需求')await demands();else if(active==='物资')await supplies();else if(active==='推荐')await recommendations();else if(active==='分配')await allocations();else await notifications()}catch(e){section(active,`<p class="error">${esc(e.message)}</p>`)} }
+-async function demands(){const list=await api('/demands');const create=me.role!=='SUPPLIER'?`<form id="demand-form" class="grid">${me.role==='COORDINATOR'?'<label>受助组织<input name="organizationId" value="shelter-01" required></label>':''}<label>物资类别<input name="category" value="WATER" required></label><label>单位<input name="unit" value="BOX" required></label><label>数量<input name="quantity" type="number" min="1" value="10" required></label><label>紧急等级<select name="urgency"><option>3</option><option>2</option><option>1</option></select></label><label>区域<input name="region" value="R1" required></label><button>登记需求</button></form>`:'';section('需求登记与跟踪',`${create}<table><thead><tr><th>需求</th><th>组织</th><th>类别</th><th>数量</th><th>缺口</th><th>紧急等级</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.organizationId)}</td><td>${esc(x.category)} (${esc(x.unit)})</td><td>${x.quantity}</td><td>${x.gap}</td><td>${x.urgency}</td></tr>`).join('')}</tbody></table>`);const f=$('#demand-form');if(f)f.onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(f));x.quantity=Number(x.quantity);x.urgency=Number(x.urgency);try{await api('/demands',{method:'POST',body:JSON.stringify(x)});await demands()}catch(err){alert(err.message)}}}
+-async function supplies(){const list=await api('/supplies');const create=me.role==='SUPPLIER'?'<form id="supply-form" class="grid"><label>物资类别<input name="category" value="WATER" required></label><label>单位<input name="unit" value="BOX" required></label><label>数量<input name="quantity" type="number" min="1" value="20" required></label><label>到期日期<input name="expiryDate" type="date" required></label><label>区域<input name="region" value="R2" required></label><button>登记批次</button></form>':'';section('物资批次',`${create}<table><thead><tr><th>批次</th><th>组织</th><th>类别</th><th>剩余</th><th>到期</th><th>区域</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.organizationId)}</td><td>${esc(x.category)} (${esc(x.unit)})</td><td>${x.remainingQuantity}/${x.initialQuantity}</td><td>${esc(x.expiryDate)}</td><td>${esc(x.region)}</td></tr>`).join('')}</tbody></table>`);const f=$('#supply-form');if(f)f.onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(f));x.quantity=Number(x.quantity);try{await api('/supplies',{method:'POST',body:JSON.stringify(x)});await supplies()}catch(err){alert(err.message)}}}
+-async function recommendations(){const result=await api('/recommendations/compare',{method:'POST',body:'{}'});const render=(title,x)=>`<h3>${title}</h3><div class="grid">${x.categoryStats.map(s=>`<div class="stat"><strong>${s.suggestedQuantity} / ${s.unmetQuantity}</strong><span>${esc(s.category)} (${esc(s.unit)}) · 覆盖 / 未满足</span><br>加权覆盖 ${s.weightedCoverageScore}</div>`).join('')}</div><table><thead><tr><th>需求</th><th>批次</th><th>建议量</th><th>总分</th><th>原因</th></tr></thead><tbody>${x.suggestions.map(s=>`<tr><td>${esc(s.demandId)}</td><td>${esc(s.supplyBatchId)}</td><td>${s.quantity}</td><td>${s.score.displayedTotal??Number(s.score.total).toFixed(2)}</td><td>${esc(s.reason)}</td></tr>`).join('')}</tbody></table>`;section('全局推荐比较',render('均衡',result.balanced)+render('紧急优先',result.urgencyFirst)+'<p class="muted">比较为当前库存快照的模拟，确认分配时会重新检查库存。</p>')}
+-async function allocations(){const list=await api('/allocations');const create=me.role==='COORDINATOR'?'<form id="alloc-form" class="grid"><label>需求 ID<input name="demandId" required></label><label>批次 ID<input name="supplyBatchId" required></label><label>数量<input name="quantity" type="number" min="1" required></label><button>确认分配</button></form>':'';section('分配与状态',`${create}<table><thead><tr><th>分配</th><th>需求</th><th>批次</th><th>数量</th><th>状态</th><th>操作</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.demandId)}</td><td>${esc(x.supplyBatchId)}</td><td>${x.quantity}</td><td>${esc(x.status)}</td><td>${me.role==='COORDINATOR'?`<select data-status="${esc(x.id)}"><option value="">选择状态</option><option value="IN_TRANSIT">运输中</option><option value="DELIVERED">已交付</option><option value="CANCELLED">取消</option></select><button data-update="${esc(x.id)}">更新</button>`:''}</td></tr>`).join('')}</tbody></table>`);const f=$('#alloc-form');if(f)f.onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(f));x.quantity=Number(x.quantity);x.idempotencyKey=crypto.randomUUID();try{await api('/allocations',{method:'POST',body:JSON.stringify(x)});await allocations()}catch(err){alert(err.message)}};document.querySelectorAll('[data-update]').forEach(b=>b.onclick=async()=>{const id=b.dataset.update;const status=document.querySelector(`[data-status="${CSS.escape(id)}"]`).value;if(!status)return;try{await api(`/allocations/${encodeURIComponent(id)}/status`,{method:'PATCH',body:JSON.stringify({status})});await allocations()}catch(err){alert(err.message)}})}
+-async function notifications(){const list=await api('/notifications');section('站内通知',`<table><thead><tr><th>时间（北京时间）</th><th>类别</th><th>数量</th><th>状态</th><th>已读</th></tr></thead><tbody>${list.map(x=>`<tr><td>${new Date(x.occurredAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}</td><td>${esc(x.category)}</td><td>${x.quantity}</td><td>${esc(x.status)}</td><td>${x.readAt?'已读':`<button data-read="${x.id}">标为已读</button>`}</td></tr>`).join('')}</tbody></table>`);document.querySelectorAll('[data-read]').forEach(b=>b.onclick=async()=>{await api(`/notifications/${b.dataset.read}/read`,{method:'PATCH'});await notifications()})}
+-if(token){api('/auth/me').then(user=>{me=user;showWorkspace()}).catch(()=>{})}
++(() => {
++  const $ = (selector, root = document) => root.querySelector(selector);
++  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
++  const languageKey = 'reliefmatch-language';
++  const tokenKey = 'reliefmatch-token';
++  const contextPath = location.pathname.replace(/\/(?:index\.html)?$/i, '').replace(/\/$/, '');
++  const apiBase = `${contextPath}/api/`;
++  const categoryKeys = {WATER:'water', FOOD:'food', BLANKET:'blanket'};
++  const categoryUnits = {WATER:'BOX', FOOD:'PACK', BLANKET:'PIECE'};
++  const regionKeys = {R1:'regionR1', R2:'regionR2'};
++  const unitKeys = {BOX:['boxUnit','oneBox','boxQuantity'], PACK:['packUnit','onePack','packQuantity'], PIECE:['pieceUnit','onePiece','pieceQuantity']};
++  const organizationKeys = {'shelter-01':'demoShelter', 'supplier-01':'demoSupplier'};
++  const roles = {COORDINATOR:'roleCoordinator', SITE:'roleSite', PROVIDER:'roleProvider'};
++  const navByRole = {
++    COORDINATOR: [['overview','overview','i-grid'],['demands','demands','i-pin'],['recommendations','recommendations','i-spark'],['inventory','inventory','i-box'],['allocations','allocations','i-truck'],['notifications','notifications','i-bell'],['settings','settings','i-settings']],
++    SITE: [['overview','siteOverview','i-grid'],['demands','siteDemands','i-pin'],['allocations','siteAllocations','i-truck'],['notifications','updates','i-bell'],['settings','settings','i-settings']],
++    PROVIDER: [['overview','providerOverview','i-grid'],['inventory','providerInventory','i-box'],['allocations','allocations','i-truck'],['notifications','updates','i-bell'],['settings','settings','i-settings']]
++  };
++  const weightProfiles = {
++    balanced: {api:'BALANCED', label:'balanced', weights:[40,30,30]},
++    urgencyFirst: {api:'URGENCY_FIRST', label:'urgencyFirst', weights:[70,15,15]}
++  };
++  const state = {
++    user:null, token:null, page:'overview', language:readLanguage(), supplies:[], demands:[], notices:[], allocations:[],
++    comparison:null, compareMode:'balanced', pendingAllocation:null, loading:false
++  };
++
++  const t = (key, params) => ReliefMatchI18n.translate(state.language, key, params);
++  const h = (key, params) => escapeHtml(t(key, params));
++  const locale = () => state.language === 'zh' ? 'zh-CN' : 'en-GB';
++  const number = value => Number(value || 0).toLocaleString(locale());
++  const percent = value => new Intl.NumberFormat(locale(), {style:'percent', maximumFractionDigits:0}).format((Number(value) || 0) / 100);
++  const quantity = (count, unit) => t((Object.hasOwn(unitKeys, unit) && unitKeys[unit][count === 1 ? 1 : 2]) || 'genericUnit', {count:number(count)});
++  const unitName = unit => t((Object.hasOwn(unitKeys, unit) && unitKeys[unit][0]) || 'unknown');
++  const categoryName = category => t(categoryKeys[category] || 'unknown');
++  const regionName = region => t(regionKeys[region] || 'unknown');
++  const organizationName = id => organizationKeys[id] ? t(organizationKeys[id]) : (id || t('unknown'));
++  const urgencyKey = level => Number(level) === 3 ? 'urgent' : Number(level) === 2 ? 'high' : 'standard';
++  const unreadCount = () => state.notices.filter(notice => !notice.readAt).length;
++  const roleMessage = () => roles[state.user?.role] || roles.COORDINATOR;
++  const userName = () => state.user?.role === 'COORDINATOR' ? t('coordinatorName') : (state.user?.username || '');
++  const today = () => {
++    const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
++    const values = Object.fromEntries(parts.map(part => [part.type,part.value]));
++    return `${values.year}-${values.month}-${values.day}`;
++  };
++
++  function readLanguage() {
++    try { return localStorage.getItem(languageKey) === 'zh' ? 'zh' : 'en'; }
++    catch { return 'en'; }
++  }
++
++  function escapeHtml(value) {
++    return String(value ?? '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
++  }
++
++  function icon(name) { return `<svg class="icon" aria-hidden="true"><use href="#${name}"></use></svg>`; }
++
++  function toast(title, message, type = '', params = {}) {
++    const node = document.createElement('div');
++    node.className = `toast ${type}`;
++    node.innerHTML = `<strong>${h(title)}</strong>${message ? `<span>${h(message,params)}</span>` : ''}`;
++    $('#toast-region').append(node);
++    setTimeout(() => node.remove(), 4500);
++  }
++
++  function apiErrorToast(error) {
++    toast('requestProblem', 'requestProblemBody', 'error', {message:error.message || t('unknown')});
++  }
++
++  function formatDate(value, short = false) {
++    const raw = String(value || '').slice(0,10);
++    const date = new Date(`${raw}T00:00:00Z`);
++    if (!Number.isFinite(date.getTime())) return t('unknown');
++    return new Intl.DateTimeFormat(locale(), {timeZone:'UTC', day:'numeric', month:'short', ...(short ? {} : {year:'numeric'})}).format(date);
++  }
++
++  function relativeTime(value) {
++    const time = new Date(value).getTime();
++    if (!Number.isFinite(time)) return t('unknown');
++    const delta = time - Date.now();
++    const units = [['year',31536000000],['month',2592000000],['day',86400000],['hour',3600000],['minute',60000]];
++    const [unit, size] = units.find(([,duration]) => Math.abs(delta) >= duration) || ['second',1000];
++    return new Intl.RelativeTimeFormat(locale(), {numeric:'auto'}).format(Math.round(delta / size), unit);
++  }
++
++  function categoryClass(category) { return String(category || '').toLowerCase().replace(/[^a-z]/g, ''); }
++  function coverage(demand) { return demand.quantity > 0 ? Math.min(100, Math.round((demand.allocated / demand.quantity) * 100)) : 0; }
++  function statusLabel(code) {
++    const labels = {PENDING_DELIVERY:'pendingReview',IN_TRANSIT:'inTransit',DELIVERED:'delivered',CANCELLED:'cancelled'};
++    return label(labels, code);
++  }
++  function label(table, code) { return t(Object.hasOwn(table, code) ? table[code] : 'unknown'); }
++
++  function mapUser(user) {
++    if (!user) throw new Error('Login response did not include a user.');
++    const role = user.role === 'SHELTER' ? 'SITE' : user.role === 'SUPPLIER' ? 'PROVIDER' : user.role;
++    if (!Object.hasOwn(roles, role)) throw new Error('The signed-in role is not supported by this console.');
++    return {...user, role};
++  }
++
++  async function api(path, options = {}) {
++    const headers = {'Accept':'application/json', ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {})};
++    if (state.token) headers.Authorization = `Bearer ${state.token}`;
++    const response = await fetch(`${apiBase}${String(path).replace(/^\/+/, '')}`, {credentials:'same-origin', ...options, headers});
++    if (response.status === 401 && path !== 'auth/login') {
++      clearSession();
++      showLogin();
++      throw Object.assign(new Error(t('sessionExpired')), {status:401});
++    }
++    const raw = await response.text();
++    let data = null;
++    try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
++    if (!response.ok) {
++      const error = new Error(data?.message || `Request failed (${response.status})`);
++      error.status = response.status;
++      error.code = data?.code;
++      throw error;
++    }
++    return data;
++  }
++
++  function clearSession() {
++    state.token = null;
++    state.user = null;
++    try { sessionStorage.removeItem(tokenKey); } catch { /* Storage can be disabled. */ }
++  }
++
++  async function login(username, password) {
++    const result = await api('auth/login', {method:'POST', body:JSON.stringify({username,password})});
++    if (!result?.accessToken) throw new Error('Login response did not include an access token.');
++    const user = mapUser(result.user);
++    state.token = result.accessToken;
++    state.user = user;
++    try { sessionStorage.setItem(tokenKey, state.token); } catch { /* The current page can still use the token. */ }
++  }
++
++  async function logout() {
++    try { if (state.token) await api('auth/logout', {method:'POST'}); } catch { /* Clear the local session even when the server is unavailable. */ }
++    clearSession();
++    state.supplies = [];
++    state.demands = [];
++    state.allocations = [];
++    state.notices = [];
++    state.comparison = null;
++    state.page = 'overview';
++    closeModal();
++    showLogin();
++    $('#login-form').reset();
++    $('#username').focus();
++    toast('signedOut');
++  }
++
++  function showLogin() {
++    $('#workspace').classList.add('hidden');
++    $('#login-screen').classList.remove('hidden');
++    setNavOpen(false);
++  }
++
++  function normalizeDemand(row) {
++    return {...row, organization:organizationName(row.organizationId), allocated:Number(row.allocated || 0), gap:Number(row.gap ?? row.quantity - row.allocated)};
++  }
++
++  function normalizeSupply(row) {
++    return {...row, organization:organizationName(row.organizationId)};
++  }
++
++  function normalizeNotification(row) {
++    return {...row, unread:!row.readAt};
++  }
++
++  function normalizeAllocation(row) {
++    const demand = state.demands.find(item => item.id === row.demandId);
++    const supply = state.supplies.find(item => item.id === row.supplyBatchId);
++    return {
++      ...row,
++      demand:row.demandId,
++      category:demand?.category || supply?.category || '',
++      unit:demand?.unit || supply?.unit || '',
++      destination:demand?.organization || '',
++      updated:row.createdAt
++    };
++  }
++
++  async function loadWorkspaceData() {
++    const activeUser = state.user;
++    if (!activeUser) return;
++    const [demands, supplies, allocations, notifications] = await Promise.all([
++      api('demands'), api('supplies'), api('allocations'), api('notifications')
++    ]);
++    if (state.user !== activeUser) return;
++    state.demands = demands.map(normalizeDemand);
++    state.supplies = supplies.map(normalizeSupply);
++    state.allocations = allocations.map(normalizeAllocation);
++    state.notices = notifications.map(normalizeNotification);
++    renderChrome();
++    renderNav();
++    renderPage();
++  }
++
++  async function loadComparison() {
++    const activeUser = state.user;
++    try {
++      const result = await api('recommendations/compare', {method:'POST', body:'{}'});
++      if (state.user !== activeUser || state.page !== 'recommendations') return;
++      state.comparison = result;
++      renderPage();
++    } catch (error) {
++      if (state.user) {
++        state.comparison = null;
++        renderPage();
++        apiErrorToast(error);
++      }
++    }
++  }
++
++  function renderNav() {
++    if (!state.user) return;
++    const nav = $('#main-nav');
++    const items = navByRole[state.user.role] || navByRole.COORDINATOR;
++    if (!items.some(([page]) => page === state.page)) state.page = items[0][0];
++    nav.innerHTML = items.map(([page,labelKey,ico]) => `<button class="nav-item ${state.page === page ? 'active' : ''}" data-page="${page}"${state.page === page ? ' aria-current="page"' : ''}>${icon(ico)}<span class="nav-label">${h(labelKey)}</span>${page === 'notifications' && unreadCount() ? `<span class="nav-count">${number(unreadCount())}</span>` : ''}</button>`).join('');
++    $$('.nav-item', nav).forEach(button => button.addEventListener('click', () => activatePage(button.dataset.page)));
++  }
++
++  function renderChrome() {
++    $('#user-name').textContent = userName();
++    $('#user-role').textContent = t(roleMessage());
++    $('#user-avatar').textContent = initials(userName());
++    $('.notification-count').textContent = number(unreadCount());
++    $('.notification-count').classList.toggle('hidden', !unreadCount());
++    $('#notification-button').setAttribute('aria-label', unreadCount() ? t('notificationsWithUnread',{count:number(unreadCount())}) : t('notifications'));
++  }
++
++  function renderShell() {
++    $('#login-screen').classList.add('hidden');
++    $('#workspace').classList.remove('hidden');
++    $('#demo-banner').classList.add('hidden');
++    renderChrome();
++    renderNav();
++    renderPage();
++    loadWorkspaceData().catch(apiErrorToast);
++  }
++
++  function activatePage(page) {
++    state.page = page;
++    setNavOpen(false);
++    renderNav();
++    renderPage();
++    $('#page-heading')?.focus({preventScroll:true});
++    if (page === 'recommendations') loadComparison();
++  }
++
++  function setLanguage(language) {
++    if (!['en','zh'].includes(language) || language === state.language) return;
++    state.language = language;
++    try { localStorage.setItem(languageKey, language); } catch { /* The current page can still switch. */ }
++    renderLanguage();
++    if (state.user) {
++      renderChrome();
++      renderNav();
++      renderPage();
++      $(`[data-language="${language}"]`, $('#page-content'))?.focus({preventScroll:true});
++    }
++    $('#toast-region').replaceChildren();
++  }
++
++  function renderLanguage() {
++    document.documentElement.lang = state.language === 'zh' ? 'zh-CN' : 'en';
++    $$('[data-i18n]').forEach(element => { element.textContent = t(element.dataset.i18n); });
++    ['placeholder','aria-label','content'].forEach(attribute => {
++      const keyAttribute = `data-i18n-${attribute}`;
++      $$(`[${keyAttribute}]`).forEach(element => element.setAttribute(attribute,t(element.getAttribute(keyAttribute))));
++    });
++    setNavOpen($('.sidebar').classList.contains('open'));
++    updatePasswordToggle();
++  }
++
++  function updatePasswordToggle() {
++    const input = $('#password');
++    const button = $('.password-toggle');
++    if (!input || !button) return;
++    const showing = input.type === 'text';
++    button.setAttribute('aria-label',t(showing ? 'hidePassword' : 'showPassword'));
++    button.setAttribute('aria-pressed',String(showing));
++  }
++
++  function pageHeader(title, action = '') { return `<header class="page-heading"><h1 id="page-heading" tabindex="-1">${h(title)}</h1>${action}</header>`; }
++  function pageName() { return (navByRole[state.user?.role] || navByRole.COORDINATOR).find(([page]) => page === state.page)?.[1] || state.page; }
++  function statCard(value, labelKey, ico, tone = '') { return `<div class="stat-card"><div class="stat-icon ${tone}">${icon(ico)}</div><div class="stat-value">${value}</div><div class="stat-name">${h(labelKey)}</div></div>`; }
++  function emptyState(key) { return `<p class="empty-state">${h(key)}</p>`; }
++
++  function notificationTitle(notification) {
++    return notification.status === 'CANCELLED' ? t('noticeCancelled') : t('noticeAllocation');
++  }
++
++  function noticeBody(notification) {
++    return h('notificationBody', {
++      category:categoryName(notification.category), quantity:number(notification.quantity), status:t(statusKey(notification.status))
++    });
++  }
++
++  function statusKey(status) {
++    return ({PENDING_DELIVERY:'pendingReview',IN_TRANSIT:'inTransit',DELIVERED:'delivered',CANCELLED:'cancelled'})[status] || 'unknown';
++  }
++
++  function renderOverview() {
++    const demands = state.demands;
++    const open = demands.filter(demand => demand.gap > 0);
++    const inventory = state.supplies.reduce((total,supply) => total + Number(supply.remainingQuantity),0);
++    const urgent = open.filter(demand => demand.urgency === 3);
++    const coverageTotal = demands.reduce((total,demand) => total + Number(demand.allocated),0);
++    const demandTotal = demands.reduce((total,demand) => total + Number(demand.quantity),0);
++    const coverageValue = demandTotal ? Math.round(coverageTotal / demandTotal * 100) : 0;
++    const categories = Object.keys(categoryKeys).map(category => ({
++      category,
++      quantity:state.supplies.filter(supply => supply.category === category).reduce((total,supply) => total + Number(supply.remainingQuantity),0)
++    }));
++    const maximum = Math.max(1,...categories.map(item => item.quantity));
++    const primaryAction = state.user.role === 'PROVIDER'
++      ? `<button class="primary-button" data-action="new-supply">${icon('i-plus')} ${h('registerBatch')}</button>`
++      : `<button class="primary-button" data-action="new-demand">${icon('i-plus')} ${h('newDemand')}</button>`;
++    const activity = state.notices.length ? state.notices.slice(0,4).map(notification => `
++      <div class="activity-item">
++        <div class="activity-marker ${notification.status === 'CANCELLED' ? 'warn' : ''}">${icon(notification.status === 'CANCELLED' ? 'i-close' : 'i-check')}</div>
++        <div class="activity-copy"><strong>${escapeHtml(notificationTitle(notification))}</strong><p>${noticeBody(notification)}</p></div>
++        <div class="activity-time">${escapeHtml(relativeTime(notification.occurredAt))}</div>
++      </div>`).join('') : emptyState('emptyNotifications');
++    return pageHeader(pageName(),primaryAction) + `
++      <div class="dashboard-grid">
++        ${statCard(number(open.length),'openRequests','i-pin')}
++        ${statCard(number(inventory),'unitsReady','i-box')}
++        ${statCard(percent(coverageValue),'coverageActual','i-spark')}
++        ${statCard(number(unreadCount()),'needsAttention','i-bell','warn')}
++      </div>
++      <div class="columns-2">
++        <section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('coordinationPulse')}</h2></div><button class="text-button" data-page-link="notifications">${h('viewAll')}</button></div><div class="activity-list">${activity}</div></section>
++        <section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('inventoryByCategory')}</h2></div></div>
++          ${categories.every(item => item.quantity === 0) ? emptyState('emptySupplies') : `<div class="coverage-chart">${categories.map(item => `<div class="bar-wrap"><div class="bar" title="${number(item.quantity)}" style="height:${Math.max(4,Math.round(item.quantity / maximum * 100))}%"></div><span class="bar-label">${escapeHtml(categoryName(item.category))}</span></div>`).join('')}</div><div class="chart-caption">${h('coverageCaption',{covered:number(coverageTotal),total:number(demandTotal)})}</div>`}
++        </section>
++      </div>`;
++  }
++
++  function renderDemands() {
++    const create = state.user.role !== 'PROVIDER' ? `<button class="primary-button" data-action="new-demand">${icon('i-plus')} ${h('newDemand')}</button>` : '';
++    const rows = state.demands.length ? state.demands.map(demandRow).join('') : `<tr><td colspan="6">${emptyState('emptyDemands')}</td></tr>`;
++    return pageHeader(pageName(),create) + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="demand-search" placeholder="${h('searchDemands')}" aria-label="${h('searchDemands')}"></div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>${h('request')}</th><th>${h('need')}</th><th>${h('urgency')}</th><th>${h('coverage')}</th><th>${h('state')}</th><th><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody id="demand-rows">${rows}</tbody></table></div></section>`;
++  }
++
++  function demandRow(demand) {
++    const covered = coverage(demand);
++    return `<tr><td><div class="item-name" id="demand-${escapeHtml(demand.id)}"><span class="item-swatch ${categoryClass(demand.category)}"></span>${escapeHtml(demand.id)}<span class="muted">· ${escapeHtml(demand.organization)}</span></div><small class="muted">${formatDate(demand.createdAt)} · ${escapeHtml(regionName(demand.region))}</small></td><td>${escapeHtml(categoryName(demand.category))}<br><span class="muted">${number(demand.allocated)} / ${escapeHtml(quantity(demand.quantity,demand.unit))}</span></td><td><span class="status-pill ${demand.urgency === 3 ? 'danger' : demand.urgency === 2 ? 'warning' : ''}">${h(urgencyKey(demand.urgency))}</span></td><td><div class="mini-progress"><span style="width:${covered}%"></span></div><small class="muted">${percent(covered)}</small></td><td><span class="status-pill ${covered === 100 ? 'success' : 'warning'}">${h(covered === 100 ? 'covered' : 'demandOpen')}</span></td><td><button class="text-button" data-demand-id="${escapeHtml(demand.id)}" aria-describedby="demand-${escapeHtml(demand.id)}">${h('openDetails')}</button></td></tr>`;
++  }
++
++  function renderInventory() {
++    const create = state.user.role === 'PROVIDER' ? `<button class="primary-button" data-action="new-supply">${icon('i-plus')} ${h('registerBatch')}</button>` : '';
++    const rows = state.supplies.length ? state.supplies.map(supply => {
++      const ready = supply.initialQuantity ? Math.round(supply.remainingQuantity / supply.initialQuantity * 100) : 0;
++      return `<tr><td><div class="item-name" id="supply-${escapeHtml(supply.id)}"><span class="item-swatch ${categoryClass(supply.category)}"></span>${escapeHtml(categoryName(supply.category))}</div><small class="muted">#${escapeHtml(supply.id)} · ${escapeHtml(unitName(supply.unit))}</small></td><td>${escapeHtml(supply.organization)}<br><small class="muted">${escapeHtml(regionName(supply.region))}</small></td><td><strong>${number(supply.remainingQuantity)}</strong> <span class="muted">/ ${number(supply.initialQuantity)}</span></td><td><span class="status-pill ${supply.expiryDate < today() ? 'danger' : ''}">${formatDate(supply.expiryDate)}</span></td><td><div class="mini-progress"><span style="width:${ready}%"></span></div><small class="muted">${percent(ready)}</small></td><td><button class="text-button" data-supply-id="${escapeHtml(supply.id)}" aria-describedby="supply-${escapeHtml(supply.id)}">${h('details')}</button></td></tr>`;
++    }).join('') : `<tr><td colspan="6">${emptyState('emptySupplies')}</td></tr>`;
++    return pageHeader(pageName(),create) + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="inventory-search" placeholder="${h('searchInventory')}" aria-label="${h('searchInventory')}"></div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>${h('batch')}</th><th>${h('depot')}</th><th>${h('available')}</th><th>${h('expiry')}</th><th>${h('readiness')}</th><th><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
++  }
++
++  function renderRecommendations() {
++    if (!state.comparison) return pageHeader(pageName()) + `<section class="panel">${emptyState('loadingRecommendations')}</section>`;
++    const resultKey = state.compareMode === 'balanced' ? 'balanced' : 'urgencyFirst';
++    const result = state.comparison[resultKey];
++    if (!result) return pageHeader(pageName()) + `<section class="panel">${emptyState('emptyRecommendations')}</section>`;
++    const profile = weightProfiles[state.compareMode];
++    const stats = result.categoryStats.length ? `<div class="dashboard-grid">${result.categoryStats.map(stat => statCard(`${number(stat.suggestedQuantity)} / ${number(stat.unmetQuantity)}`,'coverageAndUnmet','i-box')).join('')}</div><div class="category-stat-labels">${result.categoryStats.map(stat => `<span>${escapeHtml(categoryName(stat.category))} · ${escapeHtml(unitName(stat.unit))} · ${h('weightedCoverage',{score:number(stat.weightedCoverageScore)})}</span>`).join('')}</div>` : emptyState('emptyRecommendations');
++    const suggestions = result.suggestions.length ? result.suggestions.map(suggestion => {
++      const demand = state.demands.find(item => item.id === suggestion.demandId);
++      const supply = state.supplies.find(item => item.id === suggestion.supplyBatchId);
++      const score = suggestion.score.displayedTotal ?? suggestion.score.total;
++      return `<tr><td><strong>${escapeHtml(suggestion.demandId)}</strong><br><small class="muted">${escapeHtml(demand?.organization || '')} · ${escapeHtml(categoryName(demand?.category))}</small></td><td>${escapeHtml(suggestion.supplyBatchId)}<br><small class="muted">${escapeHtml(supply?.organization || '')}</small></td><td>${escapeHtml(quantity(suggestion.quantity,demand?.unit || supply?.unit))}</td><td>${number(score)}/100</td><td>${escapeHtml(suggestion.reason)}</td><td><button class="text-button" data-allocation-suggestion="${escapeHtml(JSON.stringify(suggestion))}">${h('allocate')}</button></td></tr>`;
++    }).join('') : `<tr><td colspan="6">${emptyState('emptyRecommendations')}</td></tr>`;
++    const choices = Object.entries(weightProfiles).map(([value, choice]) => `<label class="choice-option"><input type="radio" name="weight-mode" value="${value}" ${state.compareMode === value ? 'checked' : ''}><span>${h(choice.label)}</span><strong>${choice.weights.map(weight => `${weight}%`).join(' · ')}</strong></label>`).join('');
++    return pageHeader(pageName(),`<button class="secondary-button" data-action="refresh-recommendations">${h('refreshData')}</button>`)+`
++      <section class="panel"><fieldset class="weight-options"><legend>${h('weightPreset')}</legend><div class="choice-grid">${choices}</div></fieldset>
++      <h2 class="panel-title">${h(profile.label)}</h2><p class="muted">${h('recommendationSnapshot')}</p>${stats}
++      <div class="table-scroll"><table class="data-table"><thead><tr><th>${h('request')}</th><th>${h('batch')}</th><th>${h('recommended')}</th><th>${h('score')}</th><th>${h('reason')}</th><th>${h('actions')}</th></tr></thead><tbody>${suggestions}</tbody></table></div>
++      ${result.exclusions.length ? `<details><summary>${h('excludedPairs',{count:number(result.exclusions.length)})}</summary><ul>${result.exclusions.map(item => `<li>${escapeHtml(item.demandId)} · ${escapeHtml(item.supplyBatchId)} · ${escapeHtml(item.reason)}</li>`).join('')}</ul></details>` : ''}</section>`;
++  }
++
++  function renderAllocations() {
++    const rows = state.allocations.length ? state.allocations.map(allocation => `<tr><td><div class="item-name" id="allocation-${escapeHtml(allocation.id)}">${escapeHtml(allocation.id)}</div><small class="muted">${escapeHtml(allocation.demandId)} · ${escapeHtml(categoryName(allocation.category))}</small></td><td>${escapeHtml(allocation.destination || t('unknown'))}</td><td>${escapeHtml(quantity(allocation.quantity,allocation.unit))}</td><td><span class="status-pill ${allocation.status === 'DELIVERED' ? 'success' : allocation.status === 'CANCELLED' ? 'danger' : 'warning'}">${h(statusKey(allocation.status))}</span></td><td class="muted">${escapeHtml(relativeTime(allocation.createdAt))}</td><td><button class="text-button" data-allocation-id="${escapeHtml(allocation.id)}" aria-describedby="allocation-${escapeHtml(allocation.id)}">${h('openDetails')}</button></td></tr>`).join('') : `<tr><td colspan="6">${emptyState('emptyAllocations')}</td></tr>`;
++    const action = state.user.role === 'COORDINATOR' ? `<button class="primary-button" data-page-link="recommendations">${icon('i-spark')} ${h('openRecommendations')}</button>` : '';
++    return pageHeader(pageName(),action) + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="allocation-search" placeholder="${h('searchAllocations')}" aria-label="${h('searchAllocations')}"></div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>${h('allocation')}</th><th>${h('destination')}</th><th>${h('quantity')}</th><th>${h('status')}</th><th>${h('updated')}</th><th><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
++  }
++
++  function renderNotifications() {
++    const unread = state.notices.some(notice => !notice.readAt);
++    const markAll = unread ? `<button class="secondary-button" data-action="mark-read">${h('markAllRead')}</button>` : '';
++    const items = state.notices.length ? state.notices.map(notification => `<article class="notice-card ${notification.unread ? 'unread' : ''}"><div class="notice-icon">${icon(notification.status === 'CANCELLED' ? 'i-close' : 'i-bell')}</div><div><strong>${escapeHtml(notificationTitle(notification))}</strong><p>${noticeBody(notification)}</p><time>${escapeHtml(relativeTime(notification.occurredAt))}</time></div>${notification.unread ? `<button class="text-button" data-read-notification="${notification.id}">${h('markRead')}</button>` : ''}</article>`).join('') : emptyState('emptyNotifications');
++    return pageHeader(pageName(),markAll) + `<section class="panel"><div class="panel-header"><h2 class="panel-title">${h('unreadCount',{count:number(unreadCount())})}</h2></div><div class="notice-list">${items}</div></section>`;
++  }
++
++  function renderSettings() {
++    const options = [['en','en','English'],['zh','zh-CN','简体中文']];
++    return pageHeader('settings') + `<fieldset class="panel settings-panel"><legend>${h('language')}</legend><div class="language-options">${options.map(([language,localeValue,name]) => `<label class="choice-option"><input type="radio" name="language" data-language="${language}" value="${language}" ${state.language === language ? 'checked' : ''}><span lang="${localeValue}">${name}</span></label>`).join('')}</div></fieldset>`;
++  }
++
++  function renderPage() {
++    if (!state.user) return;
++    const pages = {overview:renderOverview,demands:renderDemands,inventory:renderInventory,recommendations:renderRecommendations,allocations:renderAllocations,notifications:renderNotifications,settings:renderSettings};
++    $('#page-content').innerHTML = (pages[state.page] || renderOverview)();
++    bindPageActions();
++  }
++
++  function bindPageActions() {
++    $$('[data-page-link]').forEach(element => element.addEventListener('click', () => activatePage(element.dataset.pageLink)));
++    $$('[data-action]').forEach(element => element.addEventListener('click', () => handleAction(element.dataset.action,element)));
++    $$('[data-demand-id]').forEach(element => element.addEventListener('click', () => openDemand(element.dataset.demandId)));
++    $$('[data-supply-id]').forEach(element => element.addEventListener('click', () => openSupply(element.dataset.supplyId)));
++    $$('[data-allocation-id]').forEach(element => element.addEventListener('click', () => openAllocation(element.dataset.allocationId)));
++    $$('[data-read-notification]').forEach(element => element.addEventListener('click', () => markNotificationRead(element.dataset.readNotification)));
++    $$('[data-allocation-suggestion]').forEach(element => element.addEventListener('click', () => {
++      try { openAllocationForm(JSON.parse(element.dataset.allocationSuggestion)); } catch (error) { apiErrorToast(error); }
++    }));
++    for (const id of ['demand-search','inventory-search','allocation-search']) {
++      const input = document.getElementById(id);
++      if (input) input.addEventListener('input', () => filterRows(input));
++    }
++  }
++
++  function filterRows(input) {
++    const table = input.closest('.panel').querySelector('tbody');
++    const term = input.value.trim().toLocaleLowerCase();
++    $$('tr',table).forEach(row => row.classList.toggle('hidden',!row.textContent.toLocaleLowerCase().includes(term)));
++  }
++
++  function showModal(body) {
++    const dialog = $('#modal-root');
++    dialog.innerHTML = body;
++    const heading = $('h2',dialog);
++    if (heading) heading.id = 'modal-heading';
++    dialog.showModal();
++  }
++
++  function closeModal() {
++    const dialog = $('#modal-root');
++    if (dialog.open) dialog.close();
++    state.pendingAllocation = null;
++  }
++
++  function openDemand(id) {
++    const demand = state.demands.find(item => item.id === id);
++    if (!demand) return;
++    const covered = coverage(demand);
++    showModal(`<div class="modal-eyebrow">${h('requestRef',{id:demand.id})}</div><h2>${h('demandDetailTitle',{category:categoryName(demand.category),site:demand.organization})}</h2><p class="muted">${escapeHtml(regionName(demand.region))} · ${h('createdDate',{date:formatDate(demand.createdAt)})}</p><div class="modal-stat-grid"><div><b>${number(demand.gap)}</b><span>${h('stillNeeded')}</span></div><div><b>${demand.urgency}/3</b><span>${h('urgencyLevel')}</span></div><div><b>${percent(covered)}</b><span>${h('coveredLabel')}</span></div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button>${state.user.role === 'COORDINATOR' ? `<button class="primary-button" data-modal-page="recommendations">${h('findMatch')} ${icon('i-arrow')}</button>` : ''}</div>`);
++    $('[data-modal-page]')?.addEventListener('click', () => { closeModal(); activatePage('recommendations'); });
++  }
++
++  function openSupply(id) {
++    const supply = state.supplies.find(item => item.id === id);
++    if (!supply) return;
++    const ready = supply.initialQuantity ? Math.round(supply.remainingQuantity / supply.initialQuantity * 100) : 0;
++    showModal(`<div class="modal-eyebrow">${h('batchRef',{id:supply.id})}</div><h2>${escapeHtml(categoryName(supply.category))}</h2><p class="muted">${escapeHtml(supply.organization)} · ${escapeHtml(regionName(supply.region))}</p><div class="modal-stat-grid"><div><b>${number(supply.remainingQuantity)}</b><span>${h('availableUnits')}</span></div><div><b>${percent(ready)}</b><span>${h('remaining')}</span></div><div><b>${formatDate(supply.expiryDate,true)}</b><span>${h('expiryDate')}</span></div></div><div class="modal-actions"><button class="primary-button" data-close-modal>${h('done')}</button></div>`);
++  }
++
++  function openAllocation(id) {
++    const allocation = state.allocations.find(item => item.id === id);
++    if (!allocation) return;
++    const options = allocation.status === 'PENDING_DELIVERY' ? [['IN_TRANSIT','inTransit'],['CANCELLED','cancelled']]
++      : allocation.status === 'IN_TRANSIT' ? [['DELIVERED','delivered'],['CANCELLED','cancelled']] : [];
++    const update = state.user.role === 'COORDINATOR' && options.length ? `<form id="allocation-status-form"><label class="field-label" for="allocation-status">${h('updateStatus')}</label><select class="select-input" id="allocation-status" name="status" required>${options.map(([value,key]) => `<option value="${value}">${h(key)}</option>`).join('')}</select><div class="modal-actions"><button class="secondary-button" type="button" data-close-modal>${h('close')}</button><button class="primary-button" type="submit">${h('save')}</button></div><p class="field-error" id="allocation-status-error" aria-live="polite"></p></form>` : `<div class="modal-actions"><button class="primary-button" data-close-modal>${h('close')}</button></div>`;
++    showModal(`<div class="modal-eyebrow">${h('allocationRef',{id:allocation.id})}</div><h2>${h('allocationDetailTitle',{category:categoryName(allocation.category),site:allocation.destination || t('unknown')})}</h2><p class="muted">${escapeHtml(quantity(allocation.quantity,allocation.unit))} · ${escapeHtml(allocation.demandId)}</p><div class="allocation-stepper"><div class="step active"><span>✓</span>${h('confirmed')}</div><div class="step ${allocation.status !== 'PENDING_DELIVERY' ? 'active' : ''}"><span>${allocation.status === 'PENDING_DELIVERY' ? '2' : '✓'}</span>${h('inTransit')}</div><div class="step ${allocation.status === 'DELIVERED' ? 'active' : ''}"><span>${allocation.status === 'DELIVERED' ? '✓' : '3'}</span>${h('delivered')}</div></div>${update}`);
++    $('#allocation-status-form')?.addEventListener('submit', async event => {
++      event.preventDefault();
++      const form = event.currentTarget;
++      const button = $('button[type="submit"]',form);
++      button.disabled = true;
++      try {
++        await api(`allocations/${encodeURIComponent(allocation.id)}/status`, {method:'PATCH',body:JSON.stringify({status:$('#allocation-status',form).value})});
++        closeModal();
++        toast('statusUpdated');
++        await loadWorkspaceData();
++      } catch (error) {
++        $('#allocation-status-error').textContent = error.message;
++        button.disabled = false;
++      }
++    });
++  }
++
++  function openAllocationForm(suggestion) {
++    state.pendingAllocation = {...suggestion,idempotencyKey:crypto.randomUUID()};
++    const demand = state.demands.find(item => item.id === suggestion.demandId);
++    const supply = state.supplies.find(item => item.id === suggestion.supplyBatchId);
++    showModal(`<div class="modal-eyebrow">${h('confirmAllocation')}</div><h2>${h('allocationDetailTitle',{category:categoryName(demand?.category || supply?.category),site:demand?.organization || t('unknown')})}</h2><p class="muted">${escapeHtml(suggestion.demandId)} · ${escapeHtml(suggestion.supplyBatchId)}</p><form id="confirm-allocation-form"><label class="field-label" for="allocation-quantity">${h('recommended')}</label><input class="text-input" id="allocation-quantity" name="quantity" type="number" min="1" max="${Number(suggestion.quantity)}" value="${Number(suggestion.quantity)}" required><p class="muted">${h('suggestedQuantityLimit',{count:number(suggestion.quantity)})}</p><p class="field-error" id="allocation-create-error" aria-live="polite"></p><div class="modal-actions"><button class="secondary-button" type="button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('confirmAllocation')}</button></div></form>`);
++  }
++
++  async function submitAllocation(event) {
++    event.preventDefault();
++    const form = event.currentTarget;
++    const quantityValue = Number($('#allocation-quantity',form).value);
++    const pending = state.pendingAllocation;
++    if (!pending || !Number.isInteger(quantityValue) || quantityValue < 1 || quantityValue > pending.quantity) return;
++    const button = $('button[type="submit"]',form);
++    button.disabled = true;
++    try {
++      await api('allocations',{method:'POST',body:JSON.stringify({
++        idempotencyKey:pending.idempotencyKey,demandId:pending.demandId,supplyBatchId:pending.supplyBatchId,quantity:quantityValue
++      })});
++      closeModal();
++      toast('allocationCreated');
++      state.page = 'allocations';
++      await loadWorkspaceData();
++    } catch (error) {
++      $('#allocation-create-error').textContent = error.message;
++      button.disabled = false;
++    }
++  }
++
++  function fieldError(id, key) {
++    const input = document.getElementById(id);
++    const message = document.getElementById(input.getAttribute('aria-describedby'));
++    if (message) message.textContent = t(key);
++    input.setAttribute('aria-invalid','true');
++    input.focus();
++  }
++
++  function showForm(type) {
++    const isDemand = type === 'demand';
++    const isCoordinator = state.user.role === 'COORDINATOR';
++    const categories = Object.keys(categoryKeys).map(code => `<option value="${code}">${escapeHtml(categoryName(code))}</option>`).join('');
++    const regions = Object.keys(regionKeys).map(code => `<option value="${code}">${escapeHtml(regionName(code))}</option>`).join('');
++    const organization = isDemand && isCoordinator ? `<label class="field-label" for="modal-organization">${h('destination')}</label><select class="select-input" id="modal-organization" name="organizationId" required><option value="shelter-01">${h('demoShelter')}</option></select>` : '';
++    showModal(`<h2>${h(isDemand ? 'newDemand' : 'registerBatch')}</h2><form id="modal-form" novalidate>${organization}<label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category">${categories}</select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region">${regions}</select></div></div>${isDemand ? `<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>` : `<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today()}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<p class="field-error" id="modal-api-error" aria-live="polite"></p><div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`);
++    $('#modal-form').addEventListener('submit',async event => {
++      event.preventDefault();
++      const form = event.currentTarget;
++      const data = Object.fromEntries(new FormData(form));
++      const quantityValue = Number(data.quantity);
++      for (const input of $$('[aria-invalid="true"]',form)) {
++        input.removeAttribute('aria-invalid');
++        const message = document.getElementById(input.getAttribute('aria-describedby'));
++        if (message) message.textContent = '';
++      }
++      $('#modal-api-error').textContent = '';
++      if (!Number.isInteger(quantityValue) || quantityValue < 1) return fieldError('modal-quantity','invalidQuantity');
++      if (!isDemand && (!data.expiryDate || data.expiryDate < today())) return fieldError('modal-expiryDate','invalidExpiry');
++      const payload = {
++        ...(isDemand && isCoordinator ? {organizationId:data.organizationId} : {}),
++        category:data.category,unit:categoryUnits[data.category],quantity:quantityValue,region:data.region,
++        ...(isDemand ? {urgency:Number(data.urgency)} : {expiryDate:data.expiryDate})
++      };
++      const submit = $('button[type="submit"]',form);
++      submit.disabled = true;
++      try {
++        await api(isDemand ? 'demands' : 'supplies',{method:'POST',body:JSON.stringify(payload)});
++        closeModal();
++        toast(isDemand ? 'needLogged' : 'batchRegistered');
++        state.page = isDemand ? 'demands' : 'inventory';
++        await loadWorkspaceData();
++      } catch (error) {
++        $('#modal-api-error').textContent = error.message;
++        submit.disabled = false;
++      }
++    });
++  }
++
++  async function markNotificationRead(id) {
++    try {
++      await api(`notifications/${encodeURIComponent(id)}/read`,{method:'PATCH'});
++      await loadWorkspaceData();
++    } catch (error) { apiErrorToast(error); }
++  }
++
++  async function markAllNotificationsRead() {
++    const unread = state.notices.filter(notification => !notification.readAt);
++    try {
++      await Promise.all(unread.map(notification => api(`notifications/${encodeURIComponent(notification.id)}/read`,{method:'PATCH'})));
++      await loadWorkspaceData();
++      toast('allRead');
++    } catch (error) { apiErrorToast(error); }
++  }
++
++  async function handleAction(action, element) {
++    if (action === 'new-demand') return showForm('demand');
++    if (action === 'new-supply') return showForm('supply');
++    if (action === 'mark-read') return markAllNotificationsRead();
++    if (action === 'refresh-recommendations') return loadComparison();
++    if (action === 'recommend-from-modal') { closeModal(); return activatePage('recommendations'); }
++    if (action === 'refresh') {
++      try { await loadWorkspaceData(); toast('refreshed'); if (state.page === 'recommendations') await loadComparison(); }
++      catch (error) { apiErrorToast(error); }
++    }
++    if (element?.dataset.page) activatePage(element.dataset.page);
++  }
++
++  function initials(name) { return (name || 'RM').split(/\s+/).map(part => part[0]).slice(0,2).join('').toUpperCase(); }
++
++  function setNavOpen(open) {
++    const button = $('#mobile-menu');
++    if (!button) return;
++    $('.sidebar').classList.toggle('open',open);
++    button.setAttribute('aria-expanded',String(open));
++    button.setAttribute('aria-label',t(open ? 'closeNavigation' : 'openNavigation'));
++  }
++
++  $('#modal-root').addEventListener('click',event => {
++    const dialog = event.currentTarget;
++    const target = event.target;
++    if (target === dialog) {
++      const bounds = dialog.getBoundingClientRect();
++      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeModal();
++    } else if (target.closest('[data-close-modal]')) closeModal();
++    else if (target.closest('[data-action]')) handleAction(target.closest('[data-action]').dataset.action,target.closest('[data-action]'));
++  });
++
++  $('#login-form').addEventListener('submit',async event => {
++    event.preventDefault();
++    const username = $('#username').value.trim();
++    const password = $('#password').value;
++    for (const id of ['username','password']) {
++      document.getElementById(id).removeAttribute('aria-invalid');
++      document.getElementById(`${id}-error`).textContent = '';
++    }
++    if (!username) return fieldError('username','missingUsername');
++    if (!password) return fieldError('password','missingPassword');
++    const button = $('#login-button');
++    if (button.disabled) return;
++    button.disabled = true;
++    button.querySelector('.spinner').hidden = false;
++    try {
++      await login(username,password);
++      renderShell();
++      $('#page-heading')?.focus({preventScroll:true});
++    } catch (error) {
++      const key = error.status === 401 || error.status === 403 ? 'invalidCredentials' : error.status === 400 ? 'invalidLoginInput' : 'loginUnavailable';
++      fieldError('password',key);
++    } finally {
++      button.disabled = false;
++      button.querySelector('.spinner').hidden = true;
++    }
++  });
++
++  $$('.demo-grid button').forEach(button => button.addEventListener('click',() => {
++    $('#username').value = button.dataset.demoUser;
++    $('#password').value = '';
++    $('#password').focus();
++  }));
++
++  $('.password-toggle').addEventListener('click',() => {
++    const input = $('#password');
++    input.type = input.type === 'password' ? 'text' : 'password';
++    updatePasswordToggle();
++  });
++
++  $('#mobile-menu').addEventListener('click',() => {
++    const open = $('#mobile-menu').getAttribute('aria-expanded') !== 'true';
++    setNavOpen(open);
++    if (open) ($('#main-nav [aria-current="page"]') || $('#main-nav button'))?.focus();
++  });
++  $('.sidebar').addEventListener('keydown',event => {
++    if (event.key === 'Escape' && $('#mobile-menu').getAttribute('aria-expanded') === 'true') {
++      setNavOpen(false);
++      $('#mobile-menu').focus();
++    }
++  });
++  $('#refresh-button').addEventListener('click',() => handleAction('refresh'));
++  $('#notification-button').addEventListener('click',() => activatePage('notifications'));
++  $('#page-content').addEventListener('change',event => {
++    const {name,value} = event.target;
++    if (name === 'language') setLanguage(value);
++    if (name === 'weight-mode' && Object.hasOwn(weightProfiles,value)) {
++      state.compareMode = value;
++      renderPage();
++      $(`input[name="weight-mode"][value="${value}"]`)?.focus({preventScroll:true});
++    }
++  });
++  $('#user-menu').addEventListener('click',() => {
++    showModal(`<h2>${h('account')}</h2><p class="muted">${escapeHtml(state.user?.username || '')} · ${h(roleMessage())}</p><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('stayHere')}</button><button class="primary-button" data-action="logout">${h('signOut')} ${icon('i-logout')}</button></div>`);
++    $('#modal-root [data-action="logout"]').addEventListener('click',logout);
++  });
++
++  function bindModalActions() {
++    $('#modal-root').addEventListener('submit',event => {
++      if (event.target.id === 'confirm-allocation-form') submitAllocation(event);
++    });
++  }
++
++  function restoreSession() {
++    try { state.token = sessionStorage.getItem(tokenKey); } catch { state.token = null; }
++    if (!state.token) return;
++    api('auth/me').then(user => {
++      state.user = mapUser(user);
++      renderShell();
++    }).catch(() => clearSession());
++  }
++
++  renderLanguage();
++  bindModalActions();
++  restoreSession();
++})();
+diff --git a/src/main/webapp/i18n.js b/reliefmatch/src/main/webapp/i18n.js
+similarity index 80%
+rename from src/main/webapp/i18n.js
+rename to reliefmatch/src/main/webapp/i18n.js
+index e2daa8f..3a744a6 100644
+--- a/src/main/webapp/i18n.js
++++ b/reliefmatch/src/main/webapp/i18n.js
+@@ -2,12 +2,13 @@
+   // Keep both translations together. {placeholder} names are shared by the two languages.
+   const messages = Object.freeze({
+     signIn: ["Sign in", "登录"],
+-    demoBadge: ["Demo · local data", "演示 · 本地数据"],
++    demoBadge: ["Course demonstration", "课程演示"],
+     closeNavigation: ["Close navigation", "关闭导航"],
+     actions: ["Actions", "操作"],
+     weightPreset: ["Scoring profile", "评分方案"],
+     factor: ["Factor", "评分因素"],
+     score: ["Score", "得分"],
++    reason: ["Reason", "推荐原因"],
+     weight: ["Weight", "权重"],
+     notificationsWithUnread: ["Notifications, {count} unread", "通知，{count} 条未读"],
+     tabTitle: ["ReliefMatch · coordination console", "ReliefMatch · 应急协调控制台"],
+@@ -18,6 +19,7 @@
+     hidePassword: ["Hide password", "隐藏密码"],
+     enterWorkspace: ["Sign in", "登录"],
+     demoAccess: ["Demo accounts", "演示账号"],
++    demoPasswordHint: ["Choose an account, then enter the demo password.", "选择账号后输入演示密码。"],
+     roleCoordinator: ["Coordinator", "协调员"],
+     roleSite: ["Shelter lead", "安置点负责人"],
+     roleProvider: ["Supply provider", "物资提供方"],
+@@ -104,6 +106,7 @@
+     status: ["Status", "状态"],
+     updated: ["Updated", "更新时间"],
+     markAllRead: ["Mark all as read", "全部标为已读"],
++    markRead: ["Mark read", "标为已读"],
+     unreadCount: ["{count} unread", "{count} 条未读"],
+     notificationPreferences: ["Notification preferences", "通知偏好"],
+     urgentRequests: ["Urgent requests", "紧急需求"],
+@@ -184,6 +187,33 @@
+     noticeAllocationBody: ["{quantity} of drinking water dispatched to {site}.", "{quantity}饮用水已发往{site}。"],
+     noticeSync: ["Inventory sync complete", "库存同步完成"],
+     noticeSyncBody: ["{depot} reported {count} new batches.", "{depot}报告新增 {count} 个批次。"],
++    regionR1: ["Region 1", "区域一"],
++    regionR2: ["Region 2", "区域二"],
++    demoShelter: ["Demo Shelter", "演示安置点"],
++    demoSupplier: ["Demo Supply Group", "演示物资组织"],
++    inventoryByCategory: ["Available inventory by category", "各类别可用库存"],
++    coverageActual: ["Demand already covered", "需求已覆盖"],
++    coverageCaption: ["{covered} allocated of {total} requested units", "已分配 {covered} 件，共登记需求 {total} 件"],
++    emptyNotifications: ["There are no notifications to show.", "暂无通知。"],
++    emptySupplies: ["There are no supply batches to show.", "暂无物资批次。"],
++    emptyDemands: ["There are no demands to show.", "暂无需求记录。"],
++    emptyAllocations: ["There are no allocations to show.", "暂无分配记录。"],
++    emptyRecommendations: ["No eligible recommendations are available for this snapshot.", "当前快照没有符合条件的推荐。"],
++    loadingRecommendations: ["Loading a fresh inventory snapshot…", "正在读取最新库存快照…"],
++    coverageAndUnmet: ["Suggested / unmet", "建议量 / 未满足量"],
++    weightedCoverage: ["Weighted coverage {score}", "加权覆盖分 {score}"],
++    recommendationSnapshot: ["Both profiles use the same database snapshot. Confirming an allocation rechecks current stock.", "两种方案使用同一数据库快照。确认分配时会重新检查当前库存。"],
++    excludedPairs: ["Excluded candidate pairs ({count})", "已排除的候选组合（{count}）"],
++    allocate: ["Allocate", "确认分配"],
++    confirmAllocation: ["Confirm allocation", "确认分配"],
++    suggestedQuantityLimit: ["You can allocate up to the suggested quantity of {count}.", "分配数量最多为建议数量 {count}。"],
++    notificationBody: ["{quantity} units of {category} are now {status}.", "{category} {quantity} 件当前状态为{status}。"],
++    noticeCancelled: ["Allocation cancelled", "分配已取消"],
++    requestProblem: ["Request failed", "请求失败"],
++    requestProblemBody: ["The request could not be completed. {message}", "请求未完成。{message}"],
++    sessionExpired: ["Your session has expired. Sign in again.", "登录状态已过期，请重新登录。"],
++    statusUpdated: ["Allocation status updated", "分配状态已更新"],
++    allocationCreated: ["Allocation confirmed", "分配已确认"],
+     justNow: ["Just now", "刚刚"],
+   });
+ 
+diff --git a/reliefmatch/src/main/webapp/index.html b/reliefmatch/src/main/webapp/index.html
+index 6b9b16a..84a914f 100644
+--- a/reliefmatch/src/main/webapp/index.html
++++ b/reliefmatch/src/main/webapp/index.html
+@@ -1,5 +1,76 @@
+ <!doctype html>
+-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ReliefMatch 应急物资协调</title><link rel="stylesheet" href="app.css"></head>
+-<body><header><div><small>RELIEF COORDINATION</small><h1>ReliefMatch</h1><p>需求、库存与分配协同工作台</p></div><div id="identity"></div></header>
+-<main><section id="login" class="card"><h2>登录</h2><p>演示账号由部署初始化。首次本地演示密码见 README。</p><form id="login-form"><label>用户名<input name="username" required autocomplete="username"></label><label>密码<input type="password" name="password" required autocomplete="current-password"></label><button>进入工作台</button><p class="error" id="login-error"></p></form></section>
+-<section id="workspace" hidden><nav id="tabs"></nav><div id="content"></div></section></main><footer>课程模拟环境 · 推荐为可解释的辅助建议，由协调者确认最终分配</footer><script src="app.js"></script></body></html>
++<html lang="en">
++<head>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <meta name="theme-color" content="#071521">
++  <meta name="description" content="ReliefMatch emergency supply and demand coordination platform" data-i18n-content="metaDescription">
++  <title data-i18n="tabTitle">ReliefMatch · coordination console</title>
++  <link rel="preconnect" href="https://fonts.googleapis.com">
++  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
++  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
++  <link rel="stylesheet" href="app.css">
++</head>
++<body>
++  <svg class="svg-sprite" aria-hidden="true">
++    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
++    <symbol id="i-box" viewBox="0 0 24 24"><path d="m4 7 8-4 8 4v10l-8 4-8-4V7Z"/><path d="m4 7 8 4 8-4M12 11v10"/></symbol>
++    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-12A7 7 0 1 0 5 9c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.3"/></symbol>
++    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
++    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
++    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
++    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
++    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
++    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
++    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
++    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
++    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
++    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
++    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a2 2 0 0 1-2.8 2.8l-.1-.1a2 2 0 0 0-3.4 1.4v.2a2 2 0 0 1-4 0v-.2a2 2 0 0 0-3.4-1.4l-.1.1A2 2 0 0 1 3 15.1l.1-.1A2 2 0 0 0 1.7 11.6h-.2a2 2 0 0 1 0-4h.2A2 2 0 0 0 3.1 4.2L3 4.1A2 2 0 0 1 5.8 1.3l.1.1a2 2 0 0 0 3.4-1.4v-.2a2 2 0 0 1 4 0V0a2 2 0 0 0 3.4 1.4l.1-.1A2 2 0 0 1 19.6 4l-.1.1a2 2 0 0 0 1.4 3.4h.2a2 2 0 0 1 0 4h-.2a2 2 0 0 0-1.5 3.5Z"/></symbol>
++  </svg>
++
++  <div id="app" class="app-shell">
++    <main id="login-screen" class="login-screen">
++      <section class="login-card" aria-labelledby="login-heading">
++        <div class="brand-mark"><span class="brand-dot" aria-hidden="true"></span>ReliefMatch</div>
++        <h1 id="login-heading" data-i18n="signIn">Sign in</h1>
++        <form id="login-form" novalidate>
++          <label class="field-label" for="username" data-i18n="username">Username</label>
++          <input class="text-input" id="username" name="username" autocomplete="username" required aria-describedby="username-error">
++          <div class="field-error" aria-live="polite" id="username-error"></div>
++          <label class="field-label" for="password" data-i18n="password">Password</label>
++          <div class="password-wrap"><input class="text-input" id="password" name="password" type="password" autocomplete="current-password" required aria-describedby="password-error"><button class="icon-button password-toggle" type="button" aria-label="Show password" data-i18n-aria-label="showPassword">◉</button></div>
++          <div class="field-error" aria-live="polite" id="password-error"></div>
++          <button class="primary-button full" id="login-button" type="submit"><span class="spinner" hidden aria-hidden="true"></span><span data-i18n="enterWorkspace">Enter workspace</span></button>
++        </form>
++        <div class="demo-accounts"><h2 class="demo-title" id="demo-heading" data-i18n="demoAccess">Demo accounts</h2><div class="demo-grid" role="group" aria-labelledby="demo-heading"><button type="button" data-demo-user="coord-demo" data-i18n="roleCoordinator">Coordinator</button><button type="button" data-demo-user="shelter-demo" data-i18n="roleSite">Shelter lead</button><button type="button" data-demo-user="supplier-demo" data-i18n="roleProviderShort">Provider</button></div><p class="muted" data-i18n="demoPasswordHint">Choose an account, then enter the demo password.</p></div>
++      </section>
++    </main>
++    <section id="workspace" class="workspace hidden">
++      <aside class="sidebar">
++        <div class="sidebar-brand"><div class="brand-mark"><span class="brand-dot"></span>ReliefMatch</div></div>
++        <div class="sidebar-rule"></div>
++        <nav id="main-nav" class="main-nav" aria-label="Main navigation" data-i18n-aria-label="mainNavigation"></nav>
++        <div class="sidebar-bottom">
++          <button class="user-chip" id="user-menu" type="button" aria-haspopup="dialog"><span class="avatar" aria-hidden="true" id="user-avatar">LH</span><span class="user-meta"><strong id="user-name"></strong><span id="user-role"></span></span><span class="user-menu-dots" aria-hidden="true">•••</span></button>
++        </div>
++      </aside>
++      <main class="main-content">
++        <header class="topbar">
++          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation" aria-controls="main-nav" aria-expanded="false" data-i18n-aria-label="openNavigation"><span aria-hidden="true">☰</span></button>
++          <div class="top-actions">
++            <span id="demo-banner" class="demo-badge hidden" data-i18n="demoBadge">Demo: local data</span>
++            <button class="top-icon" id="refresh-button" type="button" aria-label="Refresh data" data-i18n-aria-label="refreshData"><span aria-hidden="true">↻</span></button>
++            <button class="notification-button" id="notification-button" type="button" aria-label="Notifications" data-i18n-aria-label="notifications"><svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg><span class="notification-count" aria-hidden="true"></span></button>
++          </div>
++        </header>
++        <div id="page-content" class="page-content"></div>
++      </main>
++    </section>
++    <div id="toast-region" class="toast-region" role="status"></div>
++    <dialog id="modal-root" class="modal-card" aria-labelledby="modal-heading"></dialog>
++  </div>
++  <script src="i18n.js"></script>
++  <script src="app.js"></script>
++</body>
++</html>
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
+index 8165c4c..3eef2ca 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
+@@ -64,6 +64,9 @@ class ApplicationEndToEndIT {
+ 
+         assertConcurrentLimit(coordinator,category+"_RACE",suffix);
+         awaitNotifications(coordinator,shelter,supplier,category);
++
++        assertEquals(204,send("POST","/auth/logout",coordinator,null).statusCode());
++        assertEquals(401,send("GET","/auth/me",coordinator,null).statusCode());
+     }
+ 
+     private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
+@@ -103,8 +106,8 @@ class ApplicationEndToEndIT {
+         HttpResponse<String> response=send("POST",path,token,body.toString());assertEquals(201,response.statusCode(),response.body());return json(response.body());
+     }
+     private HttpResponse<String> send(String method,String path,String token,String body)throws Exception{
+-        HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(api+path)).header("Content-Type","application/json");if(token!=null)builder.header("Authorization","Bearer "+token);
+-        if(body==null)builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.method(method,HttpRequest.BodyPublishers.ofString(body));
++        HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(api+path));if(token!=null)builder.header("Authorization","Bearer "+token);
++        if(body==null)builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.header("Content-Type","application/json").method(method,HttpRequest.BodyPublishers.ofString(body));
+         return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
+     }
+     private static JsonObject json(String body){
+diff --git a/scripts/check-i18n.mjs b/scripts/check-i18n.mjs
+index 56d9858..6c49465 100644
+--- a/scripts/check-i18n.mjs
++++ b/scripts/check-i18n.mjs
+@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
+ import {test} from 'node:test';
+ import vm from 'node:vm';
+ 
+-const read = name => readFileSync(new URL('../src/main/webapp/' + name, import.meta.url), 'utf8');
++const read = name => readFileSync(new URL('../reliefmatch/src/main/webapp/' + name, import.meta.url), 'utf8');
+ const context = vm.createContext({});
+ vm.runInContext(read('i18n.js'), context);
+ const {messages, translate} = context.ReliefMatchI18n;
+diff --git a/src/main/webapp/app.css b/src/main/webapp/app.css
+deleted file mode 100644
+index 89e0c6b..0000000
+--- a/src/main/webapp/app.css
++++ /dev/null
+@@ -1,75 +0,0 @@
+-:root{--ink:#eaf5f7;--muted:#94abb2;--bg:#071521;--panel:#0d202d;--panel-2:#112a38;--line:#1b3b49;--cyan:#59e2d3;--cyan-dark:#1fb9b1;--coral:#ff795e;--yellow:#ffc96b;--green:#70db9c;--shadow:0 24px 60px rgba(0,0,0,.24);--radius:18px;font-family:'DM Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+-*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg)}body{font-size:14px;line-height:1.5}button,input,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid rgba(89,226,211,.42);outline-offset:2px}.hidden{display:none!important}.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.svg-sprite{position:absolute;width:0;height:0;overflow:hidden}.muted{color:var(--muted)}
+-.login-screen{min-height:100vh;display:grid;grid-template-columns:1fr 470px;gap:8vw;align-items:center;padding:5vw 10vw;position:relative;overflow:hidden;background:radial-gradient(circle at 12% 18%,rgba(35,117,132,.22),transparent 33%),radial-gradient(circle at 76% 90%,rgba(255,121,94,.13),transparent 32%),var(--bg)}.login-screen:before{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(94,175,180,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(94,175,180,.055) 1px,transparent 1px);background-size:76px 76px;mask-image:linear-gradient(120deg,black,transparent 66%);pointer-events:none}.login-copy,.login-card{position:relative;z-index:1}.brand-mark{font-family:'Space Grotesk',sans-serif;font-size:20px;font-weight:700;letter-spacing:-.04em;display:flex;align-items:center;gap:10px}.brand-dot{width:11px;height:11px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 6px rgba(89,226,211,.1),0 0 24px rgba(89,226,211,.7);display:inline-block}.login-copy{max-width:680px}.eyebrow,.card-kicker,.sidebar-section-label{font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:var(--cyan);font-weight:700}.login-copy .eyebrow{margin-top:120px;margin-bottom:22px}.login-copy h1{font-family:'Space Grotesk',sans-serif;font-size:clamp(46px,6vw,88px);line-height:.99;letter-spacing:-.075em;margin:0;color:#eaf6f6}.login-copy h1 em{color:var(--coral);font-style:normal}.login-lede{font-size:18px;line-height:1.55;color:#a7bcc0;max-width:450px;margin:28px 0 38px}.signal-row{display:flex;gap:11px;align-items:center;color:#9fb9bc;font-size:12px}.signal-pulse,.status-dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 5px rgba(112,219,156,.1)}.signal-sep{width:4px;height:4px;border-radius:50%;background:#56727a}.login-orbit{position:absolute;border:1px solid rgba(89,226,211,.15);border-radius:50%;pointer-events:none}.orbit-one{width:720px;height:720px;right:-200px;top:-280px}.orbit-two{width:1000px;height:1000px;right:-360px;top:-420px;border-color:rgba(255,121,94,.12)}
+-.login-card{background:rgba(13,32,45,.85);backdrop-filter:blur(24px);border:1px solid rgba(153,218,217,.18);border-radius:24px;padding:34px;box-shadow:var(--shadow)}.login-card h2{font-family:'Space Grotesk',sans-serif;font-size:32px;letter-spacing:-.045em;margin:10px 0 5px}.login-card .muted{margin:0 0 28px}.field-label{display:block;color:#c5d6d8;font-weight:600;margin:16px 0 7px;font-size:13px}.text-input,.select-input{width:100%;height:48px;border:1px solid #244554;background:#091a25;color:var(--ink);border-radius:10px;padding:0 14px;transition:border .18s,box-shadow .18s}.text-input::placeholder{color:#617b82}.text-input:focus,.select-input:focus{border-color:var(--cyan);box-shadow:0 0 0 4px rgba(89,226,211,.1);outline:0}.password-wrap{position:relative}.password-wrap .text-input{padding-right:48px}.password-toggle{position:absolute;right:8px;top:7px;height:34px;width:34px;color:var(--muted);background:transparent;border:0}.field-error{min-height:0;color:#ff9d8b;font-size:12px;margin-top:5px}.primary-button{height:48px;border:0;border-radius:10px;background:var(--cyan);color:#062026;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:0 20px;transition:transform .18s,background .18s,box-shadow .18s}.primary-button:hover{background:#78efe2;transform:translateY(-1px);box-shadow:0 8px 24px rgba(89,226,211,.18)}.primary-button.full{width:100%;margin-top:23px}.demo-accounts{border-top:1px solid var(--line);margin-top:27px;padding-top:20px}.demo-title{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#708c91;margin-bottom:11px}.demo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.demo-grid button{height:34px;color:#a9c9ca;background:#102b37;border:1px solid #1b4652;border-radius:7px;font-size:12px}.demo-grid button:hover{color:var(--cyan);border-color:var(--cyan)}.login-note{font-size:11px;color:#6f8b90;text-align:center;margin:22px 0 0}.lock-dot{color:var(--cyan);margin-right:5px}
+-.workspace{display:flex;min-height:100vh;background:#081723}.sidebar{width:250px;flex:0 0 250px;border-right:1px solid var(--line);padding:28px 18px 18px;display:flex;flex-direction:column;background:#081923}.sidebar-brand{display:flex;align-items:center;justify-content:space-between;padding:0 8px}.sidebar-brand .brand-mark{font-size:18px}.version-chip{font-size:10px;color:#6f9399;border:1px solid #234651;border-radius:20px;padding:3px 7px}.sidebar-rule{height:1px;background:var(--line);margin:29px 8px 25px}.sidebar-section-label{color:#67858b;font-size:10px;padding:0 12px;margin-bottom:10px}.main-nav{display:flex;flex-direction:column;gap:4px}.nav-item{display:flex;align-items:center;gap:12px;color:#89a4aa;text-decoration:none;border:0;background:transparent;width:100%;height:46px;padding:0 12px;border-radius:10px;text-align:left;transition:background .18s,color .18s}.nav-item:hover{background:#102a36;color:var(--ink)}.nav-item.active{background:linear-gradient(90deg,rgba(89,226,211,.16),rgba(89,226,211,.04));color:var(--cyan);box-shadow:inset 3px 0 0 var(--cyan)}.nav-label{flex:1}.nav-count{font-size:11px;background:#183a47;color:#9bbfc0;border-radius:12px;padding:2px 7px}.sidebar-bottom{margin-top:auto}.network-card{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #1b3b49;border-radius:12px;margin-bottom:15px;background:#0c222d}.network-icon{width:31px;height:31px;background:rgba(89,226,211,.12);border-radius:9px;display:grid;place-items:center;color:var(--cyan)}.network-card strong,.network-card span{display:block}.network-card strong{font-size:11px}.network-card div:nth-child(2) span{color:#6f9399;font-size:10px}.network-card .status-dot{margin-left:auto}.user-chip{width:100%;display:flex;align-items:center;gap:10px;border:0;border-top:1px solid var(--line);padding:16px 8px 3px;color:var(--ink);background:transparent;text-align:left}.avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#173f4a;color:var(--cyan);font-size:11px;font-weight:700}.user-meta{flex:1;min-width:0}.user-meta strong,.user-meta span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.user-meta strong{font-size:12px}.user-meta span{font-size:10px;color:#749298}.user-menu-dots{color:#718b91;letter-spacing:2px}.main-content{flex:1;min-width:0}.mobile-menu{display:none;border:0;background:transparent;color:var(--cyan);font-size:21px;padding:5px}.topbar{height:82px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 42px}.breadcrumb{display:flex;align-items:center;gap:10px;color:#628087;font-size:13px}.breadcrumb strong{color:#e2f0ef;font-weight:500}.top-actions{display:flex;align-items:center;gap:18px}.top-icon,.notification-button{border:0;background:transparent;color:#75949b;position:relative;width:35px;height:35px;font-size:24px}.top-icon:hover,.notification-button:hover{color:var(--cyan)}.notification-button .icon{width:19px}.notification-count{position:absolute;right:2px;top:1px;width:16px;height:16px;background:var(--coral);color:#fff;border-radius:50%;font-size:9px;display:grid;place-items:center;border:2px solid #081723}.top-date{font-size:10px;letter-spacing:.1em;color:#6d878d}.top-date span{display:inline-block;width:4px;height:4px;background:var(--cyan);border-radius:50%;margin:0 8px 2px}.demo-banner{margin:20px 42px 0;border:1px solid rgba(255,201,107,.25);background:rgba(255,201,107,.08);color:#e4c98b;min-height:38px;border-radius:9px;display:flex;align-items:center;padding:0 13px;gap:9px;font-size:12px}.demo-banner-dot{width:7px;height:7px;border-radius:50%;background:var(--yellow)}.demo-banner button{margin-left:auto;background:transparent;border:0;color:#b99d62;font-size:18px}.page-content{padding:40px 42px 64px;max-width:1500px}.page-heading{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:32px}.page-heading h1{font-family:'Space Grotesk',sans-serif;font-size:40px;letter-spacing:-.06em;line-height:1.05;margin:0 0 8px}.page-heading p{margin:0;color:var(--muted);font-size:14px}.section-label{font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:#6e8f95;margin:0 0 13px}.dashboard-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}.stat-card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}.stat-card{padding:21px 20px;position:relative;overflow:hidden}.stat-card:after{content:'';position:absolute;width:90px;height:90px;border:1px solid rgba(89,226,211,.12);border-radius:50%;right:-28px;bottom:-42px}.stat-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:#163842;color:var(--cyan);margin-bottom:22px}.stat-card:nth-child(2) .stat-icon{color:var(--coral);background:#3a2931}.stat-card:nth-child(3) .stat-icon{color:var(--yellow);background:#39352b}.stat-card:nth-child(4) .stat-icon{color:var(--green);background:#1a3935}.stat-value{font-family:'Space Grotesk',sans-serif;font-size:32px;letter-spacing:-.05em}.stat-name{color:#79959a;font-size:12px;margin-top:2px}.stat-trend{font-size:11px;color:var(--green);margin-top:12px}.stat-trend.warn{color:var(--yellow)}.columns-2{display:grid;grid-template-columns:1.25fr .75fr;gap:18px}.panel{padding:22px}.panel-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}.panel-title{font-family:'Space Grotesk',sans-serif;font-size:17px;letter-spacing:-.03em}.panel-subtitle{font-size:12px;color:#708c92;margin-top:3px}.text-button{background:transparent;border:0;color:var(--cyan);font-size:12px;padding:5px}.text-button:hover{text-decoration:underline}.activity-list{display:flex;flex-direction:column}.activity-item{display:flex;gap:13px;padding:14px 0;border-bottom:1px solid #173441}.activity-item:last-child{border-bottom:0;padding-bottom:0}.activity-marker{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:#173642;color:var(--cyan);flex:none}.activity-marker.warn{background:#403528;color:var(--yellow)}.activity-copy{flex:1;min-width:0}.activity-copy strong{font-size:12px;font-weight:600}.activity-copy p{color:#7d969b;font-size:11px;margin:2px 0 0}.activity-time{color:#58777e;font-size:10px;white-space:nowrap}.coverage-chart{display:flex;align-items:flex-end;gap:12px;height:175px;padding:14px 3px 24px;border-bottom:1px solid #1a3b46;position:relative}.chart-line{position:absolute;left:0;right:0;border-top:1px dashed rgba(116,173,177,.16)}.chart-line.one{top:34px}.chart-line.two{top:89px}.chart-line.three{top:144px}.bar-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end;position:relative;z-index:1}.bar{width:100%;max-width:28px;background:linear-gradient(180deg,var(--cyan),#278e98);border-radius:5px 5px 2px 2px;min-height:10px}.bar-label{font-size:10px;color:#6c8c93}.chart-caption{font-size:11px;color:#759298;margin-top:13px}.insight-card{background:linear-gradient(135deg,#12343b,#123045);border:1px solid #1b5660;border-radius:14px;padding:19px;margin-top:18px}.insight-card .eyebrow{font-size:10px}.insight-card h3{font-family:'Space Grotesk',sans-serif;margin:8px 0 5px;font-size:20px}.insight-card p{color:#9bbabd;font-size:12px;margin:0;line-height:1.6}.insight-card b{color:var(--cyan)}
+-.table-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:18px}.search-wrap{position:relative;flex:1;max-width:300px}.search-wrap .icon{position:absolute;left:12px;top:13px;color:#64838a}.search-wrap input{padding-left:38px;height:42px}.filter-button{height:42px;border:1px solid var(--line);background:#102732;color:#97b1b5;padding:0 13px;border-radius:9px;display:flex;align-items:center;gap:8px}.data-table{width:100%;border-collapse:collapse}.data-table th{text-align:left;color:#69868d;font-size:10px;letter-spacing:.09em;text-transform:uppercase;font-weight:600;padding:0 14px 12px}.data-table td{padding:15px 14px;border-top:1px solid #183542;color:#bad0d0;font-size:12px}.data-table tbody tr:hover{background:rgba(89,226,211,.035)}.data-table td:first-child,.data-table th:first-child{padding-left:2px}.item-name{display:flex;align-items:center;gap:9px;color:#e1eeee;font-weight:600}.item-swatch{width:8px;height:8px;border-radius:50%;background:var(--cyan)}.item-swatch.food{background:var(--yellow)}.item-swatch.blanket{background:var(--coral)}.status-pill{display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:4px 9px;font-size:10px;background:#18363e;color:#96d8d3}.status-pill.warning{background:#3c3428;color:#f1c477}.status-pill.danger{background:#432c32;color:#ff9a87}.status-pill.success{background:#1d3b35;color:#8be1b0}.mini-progress{height:5px;width:80px;border-radius:5px;background:#1b3a43;overflow:hidden}.mini-progress span{display:block;height:100%;background:var(--cyan);border-radius:inherit}.empty-state{text-align:center;padding:62px 20px;color:#779197}.empty-state .stat-icon{margin:0 auto 14px}.empty-state h3{color:#bbd0d1;font-family:'Space Grotesk',sans-serif;margin:0 0 5px}.empty-state p{font-size:12px;margin:0}
+-.form-layout{display:grid;grid-template-columns:1fr .75fr;gap:18px}.form-panel{max-width:740px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.form-actions{display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--line);margin-top:22px;padding-top:20px}.secondary-button{height:44px;border:1px solid #2a5260;border-radius:9px;color:#a5c0c1;background:transparent;padding:0 17px}.secondary-button:hover{border-color:var(--cyan);color:var(--cyan)}.helper-card{padding:22px;background:linear-gradient(150deg,#102d39,#0d222e);border:1px solid #1d4754;border-radius:var(--radius);height:max-content}.helper-card h3{font-family:'Space Grotesk',sans-serif;margin:0 0 10px}.helper-card p{color:#86a4a8;font-size:12px;line-height:1.7}.helper-rule{height:1px;background:#1d4754;margin:20px 0}.rule-row{display:flex;gap:10px;align-items:flex-start;margin:13px 0}.rule-number{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:rgba(89,226,211,.12);color:var(--cyan);font-size:11px;flex:none}.rule-row span:last-child{font-size:12px;color:#91acb0}
+-.settings-layout{display:grid;grid-template-columns:1fr .65fr;gap:18px;max-width:980px}.settings-panel{min-height:310px}.language-options{display:grid;gap:10px;margin-top:6px}.language-option{display:flex;align-items:center;gap:13px;width:100%;padding:15px;border:1px solid #214652;border-radius:12px;background:#0a1c27;color:var(--ink);text-align:left;transition:border .18s,background .18s,transform .18s}.language-option:hover{border-color:#4c8f91;transform:translateY(-1px)}.language-option.active{border-color:var(--cyan);background:#102e35;box-shadow:inset 3px 0 0 var(--cyan)}.language-flag{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:#173d47;color:var(--cyan);font-family:'Space Grotesk',sans-serif;font-size:11px;font-weight:700}.language-option strong,.language-option small{display:block}.language-option strong{font-size:13px}.language-option small{font-size:11px;color:#78959b;margin-top:3px}.language-option>span:nth-child(2){flex:1}.language-check{color:var(--cyan);font-size:20px;min-width:20px;text-align:center}.settings-footnote{border-top:1px solid var(--line);margin-top:21px;padding-top:16px;color:#759298;font-size:11px}
+-.recommendation-layout{display:grid;grid-template-columns:1.1fr .9fr;gap:18px}.weight-switch{display:flex;align-items:center;gap:6px;background:#091b26;border:1px solid #1d414d;padding:4px;border-radius:9px}.weight-switch button{border:0;background:transparent;color:#78959b;border-radius:6px;padding:7px 11px;font-size:11px}.weight-switch button.active{background:#1d4b51;color:var(--cyan)}.score-row{display:grid;grid-template-columns:1fr 110px 110px;gap:16px;align-items:center;padding:15px 0;border-bottom:1px solid #183542}.score-row:last-child{border-bottom:0}.score-copy strong{font-size:12px}.score-copy span{display:block;font-size:11px;color:#759298;margin-top:2px}.score-bar{height:7px;border-radius:8px;background:#1a3943;overflow:hidden}.score-bar span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--cyan),#8be1b0)}.score-value{font-family:'Space Grotesk',sans-serif;font-size:20px;text-align:right}.score-weight{text-align:right;color:#7b989e;font-size:11px}.weight-compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}.weight-card{padding:15px;border:1px solid #214652;border-radius:12px;background:#0b202b}.weight-card.highlight{border-color:#30716e;background:#102e34}.weight-card strong{display:block;font-family:'Space Grotesk',sans-serif}.weight-card span{display:block;font-size:11px;color:#79979b;margin-top:4px}.weight-card b{display:block;font-size:25px;margin-top:15px;color:var(--cyan)}.allocation-stepper{display:flex;justify-content:space-between;position:relative;margin:6px 0 26px}.allocation-stepper:before{content:'';position:absolute;left:20px;right:20px;top:14px;height:1px;background:#27505b}.step{position:relative;z-index:1;text-align:center;background:var(--panel);padding:0 6px;color:#6b888e;font-size:10px}.step span{width:28px;height:28px;border-radius:50%;border:1px solid #35616a;background:#0c2732;display:grid;place-items:center;margin:0 auto 6px}.step.active{color:var(--cyan)}.step.active span{border-color:var(--cyan);color:var(--cyan);background:#153c42}.notice-list{display:flex;flex-direction:column;gap:10px}.notice-card{display:flex;gap:12px;padding:14px;border:1px solid #1b3d49;border-radius:11px;background:#0d232f}.notice-card.unread{border-left:3px solid var(--cyan)}.notice-card .notice-icon{width:30px;height:30px;display:grid;place-items:center;background:#173940;border-radius:50%;color:var(--cyan);flex:none}.notice-card strong{font-size:12px}.notice-card p{margin:3px 0 0;color:#809ba0;font-size:11px}.notice-card time{display:block;color:#5e7b82;font-size:10px;margin-top:6px}
+-.toast-region{position:fixed;right:26px;bottom:24px;z-index:20;display:flex;flex-direction:column;gap:9px}.toast{min-width:280px;max-width:360px;padding:14px 16px;border:1px solid #2b5d5e;background:#102e35;color:#d8efec;border-radius:10px;box-shadow:var(--shadow);font-size:12px;animation:toast-in .25s ease both}.toast.error{border-color:#70473f;background:#38252b}.toast strong{display:block;margin-bottom:3px}@keyframes toast-in{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}
+-.spinner{width:15px;height:15px;border:2px solid rgba(6,32,38,.25);border-top-color:#062026;border-radius:50%;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+-.modal-backdrop{position:fixed;inset:0;z-index:30;background:rgba(1,9,15,.72);backdrop-filter:blur(7px);display:grid;place-items:center;padding:20px;animation:fade-in .18s ease both}.modal-card{width:min(100%,530px);background:#0e2431;border:1px solid #28505c;border-radius:20px;padding:28px;box-shadow:0 30px 90px rgba(0,0,0,.5);animation:modal-in .22s cubic-bezier(.2,.8,.2,1) both}.modal-card h2{font-family:'Space Grotesk',sans-serif;font-size:26px;letter-spacing:-.05em;margin:7px 0 4px}.modal-eyebrow{font-size:10px;letter-spacing:.15em;font-weight:700;color:var(--cyan)}.modal-card .muted{margin:0 0 20px;font-size:12px}.modal-stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:24px 0}.modal-stat-grid>div{background:#0a1b26;border:1px solid #1d3e4a;border-radius:11px;padding:14px}.modal-stat-grid b{font-family:'Space Grotesk',sans-serif;font-size:23px;display:block}.modal-stat-grid span{font-size:10px;color:#78949a}.modal-actions{display:flex;justify-content:flex-end;align-items:center;gap:9px;border-top:1px solid #1a3944;margin-top:22px;padding-top:18px}.modal-actions .primary-button,.modal-actions .secondary-button{height:42px}.modal-actions .primary-button .icon{margin-left:4px}.pref-row{display:flex;align-items:center;justify-content:space-between;padding:15px 0;border-top:1px solid #183542;cursor:pointer}.pref-row strong,.pref-row small{display:block}.pref-row strong{font-size:12px}.pref-row small{font-size:10px;color:#739096;margin-top:3px}.pref-row input{position:absolute;opacity:0;width:1px;height:1px}.switch{width:38px;height:22px;border-radius:14px;background:#29444c;position:relative;transition:background .18s}.switch:after{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;background:#93abad;border-radius:50%;transition:transform .18s,background .18s}.pref-row input:checked+.switch{background:#1e756f}.pref-row input:checked+.switch:after{transform:translateX(16px);background:var(--cyan)}.pref-row input:focus-visible+.switch{outline:3px solid rgba(89,226,211,.42);outline-offset:2px}.table-scroll{overflow:auto}.table-scroll .data-table{min-width:780px}.page-heading .primary-button .icon{margin-right:2px}.data-table small{font-size:10px}.score-value small{font-family:'DM Sans',sans-serif;font-size:10px;color:#718a90;margin-left:2px}.score-copy{min-width:0}.score-row .score-weight b{font-size:12px;color:#c3e7e3}.form-panel .field-label{margin-top:14px}.form-panel .select-input{height:48px}.login-card .primary-button .icon{margin-left:auto}.demo-grid button:active,.primary-button:active{transform:scale(.985)}
+-@keyframes fade-in{from{opacity:0}to{opacity:1}}@keyframes modal-in{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
+-@media(max-width:1100px){.login-screen{grid-template-columns:1fr 410px;gap:5vw;padding:5vw}.dashboard-grid{grid-template-columns:repeat(2,1fr)}.columns-2,.form-layout,.recommendation-layout,.settings-layout{grid-template-columns:1fr}.page-content{padding:32px 26px}.topbar{padding:0 26px}.demo-banner{margin-left:26px;margin-right:26px}}
+-@media(max-width:760px){.login-screen{display:block;padding:30px 20px}.login-copy .eyebrow{margin-top:80px}.login-copy h1{font-size:52px}.login-card{margin-top:44px;padding:25px}.sidebar{position:fixed;z-index:10;left:-270px;transition:left .2s;height:100vh}.sidebar.open{left:0}.main-content{width:100%}.topbar{height:70px;padding:0 16px}.top-date{display:none}.breadcrumb{font-size:12px}.top-actions{gap:4px}.page-content{padding:28px 16px 50px}.page-heading{display:block}.page-heading .primary-button{margin-top:18px}.page-heading h1{font-size:34px}.dashboard-grid{grid-template-columns:1fr 1fr;gap:10px}.stat-card{padding:16px}.stat-value{font-size:25px}.panel{padding:16px}.data-table{display:block;overflow-x:auto;white-space:nowrap}.form-grid{grid-template-columns:1fr}.weight-compare{grid-template-columns:1fr}.mobile-menu{display:block}.topbar:before{display:none}.login-copy .brand-mark{font-size:18px}}
+-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+-
+-.settings-layout{grid-template-columns:minmax(0,640px)}.settings-panel .panel-title{margin:0}.language-option:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+-
+-
+-/* One heading and one action area per screen. */
+-.login-screen{display:grid;grid-template-columns:minmax(0,430px);place-content:center;gap:0;padding:clamp(16px,6vw,60px);min-height:100dvh}
+-.login-card{padding:clamp(20px,5vw,34px)}
+-.login-card h1{font-family:'Space Grotesk',system-ui,sans-serif;font-size:clamp(27px,5vw,34px);line-height:1.2;margin:28px 0 22px}
+-.demo-title{color:var(--muted);font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;margin:0 0 10px}
+-.demo-grid button{min-height:40px;height:auto;padding:5px 6px}
+-.topbar{justify-content:flex-end;height:64px}
+-.top-actions{gap:12px}
+-.demo-badge{background:#3c3428;color:#ffd691;border:1px solid #624e30;border-radius:6px;font-size:12px;padding:4px 8px}
+-.page-heading{align-items:center;gap:16px}
+-.page-heading h1{margin:0}
+-.panel-title{margin:0}
+-.settings-panel,.weight-options{min-inline-size:0}
+-.settings-panel{max-width:560px;margin:0;padding:16px 20px 20px;min-height:0}
+-.settings-panel legend,.weight-options legend{font-weight:700;padding:0 6px}
+-.weight-options{margin:0;padding:0;border:0}
+-.weight-options legend{padding:0;margin-bottom:8px}
+-.choice-grid,.language-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+-.choice-option{min-height:48px;display:flex;align-items:center;gap:9px;padding:10px 12px;border:1px solid #2a5260;border-radius:9px;background:#0a1c27;color:var(--ink);cursor:pointer}
+-.choice-option:hover,.choice-option:has(:checked){border-color:var(--cyan)}
+-.choice-option:has(:checked){background:#112e35}
+-.choice-option input{margin:0;flex:none;accent-color:var(--cyan);width:16px;height:16px}
+-.choice-option strong{margin-inline-start:auto;white-space:nowrap}
+-.match-panel{max-width:900px}
+-.match-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+-.match-header h2{font-size:18px;margin:0}
+-.match-header p{color:var(--muted);margin:3px 0 0}
+-.match-header .status-pill{flex:none}
+-.match-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:17px 0 23px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+-.match-summary div{padding:10px 12px;background:#0a1c27}
+-.match-summary dt{font-size:12px;color:var(--muted)}
+-.match-summary dd{font-size:16px;font-weight:700;margin:3px 0 0;overflow-wrap:anywhere}
+-.factors-table{margin-top:24px}
+-.factors-table caption{text-align:start;font-weight:700;margin-bottom:12px}
+-.factors-table thead th,.factors-table tbody th{padding:9px 8px;text-align:start}
+-.factors-table tbody th{border-top:1px solid var(--line);font-size:12px;color:var(--ink);letter-spacing:0;text-transform:none}
+-.factors-table tbody th span{display:block;font-weight:400;color:var(--muted)}
+-.factors-table td{padding:9px 8px;white-space:nowrap}
+-.modal-card{color:var(--ink);max-height:calc(100dvh - 32px);overflow:auto}
+-.modal-card::backdrop{background:rgba(1,9,15,.72);backdrop-filter:blur(5px)}
+-.modal-card h2{margin-block-start:0}
+-.modal-card .field-error:empty{display:none}
+-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+-@media(max-width:760px){
+-  .topbar{justify-content:space-between}
+-  .sidebar{top:64px;height:calc(100dvh - 64px);visibility:hidden;overflow:auto}
+-  .sidebar.open{visibility:visible}
+-  .page-heading{display:flex;align-items:flex-start;flex-wrap:wrap}
+-  .page-heading .primary-button{margin:0}
+-  .factors-table{display:table;white-space:normal}
+-  .choice-grid{grid-template-columns:1fr}
+-  .match-summary div{padding:8px}
+-  .match-summary dd{font-size:14px}
+-  .form-actions,.modal-actions{flex-wrap:wrap}
+-}
+diff --git a/src/main/webapp/app.js b/src/main/webapp/app.js
+deleted file mode 100644
+index 2a8cd34..0000000
+--- a/src/main/webapp/app.js
++++ /dev/null
+@@ -1,341 +0,0 @@
+-(() => {
+-  const $ = (selector, root = document) => root.querySelector(selector);
+-  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+-  const today = '2026-12-15';
+-  const languageKey = 'reliefmatch-language';
+-  function readLanguage() {
+-    try { return localStorage.getItem(languageKey) === 'zh' ? 'zh' : 'en'; }
+-    catch { return 'en'; }
+-  }
+-  const state = { user: null, page: 'overview', demo: false, language: readLanguage(), supplies: [], demands: [], notices: [], allocations: [], compareMode: 'balanced', loading: false };
+-
+-  const t = (key, params) => ReliefMatchI18n.translate(state.language, key, params);
+-  const h = (key, params) => escapeHtml(t(key, params));
+-  const locale = () => state.language === 'zh' ? 'zh-CN' : 'en-GB';
+-  const categoryKeys = { WATER:'water', FOOD:'food', BLANKET:'blanket' };
+-  const regionKeys = { NORTH:'north', SOUTH:'south', EAST:'east', WEST:'west', CENTRAL:'central' };
+-  const unitKeys = { BOX:['boxUnit','oneBox','boxQuantity'], PACK:['packUnit','onePack','packQuantity'], PIECE:['pieceUnit','onePiece','pieceQuantity'] };
+-  const orgKeys = new Map([
+-    ['North Depot','northDepot'], ['South Depot','southDepot'], ['Network depot','networkDepot'],
+-    ['East Shelter','eastShelter'], ['Harbour Relief Point','harbourPoint'], ['West Community Hub','westHub']
+-  ]);
+-  const label = (table, code) => t(Object.hasOwn(table, code) ? table[code] : 'unknown');
+-  const organizationName = value => orgKeys.has(value) ? t(orgKeys.get(value)) : (value || t('networkDepot'));
+-  const number = value => Number(value).toLocaleString(locale());
+-  const percent = value => new Intl.NumberFormat(locale(), {style:'percent'}).format(value / 100);
+-  const quantity = (count, unit) => t((Object.hasOwn(unitKeys, unit) && unitKeys[unit][count === 1 ? 1 : 2]) || 'genericUnit', {count:number(count)});
+-  const unitName = unit => t((Object.hasOwn(unitKeys, unit) && unitKeys[unit][0]) || 'unknown');
+-  const categoryName = category => label(categoryKeys, category);
+-  const regionName = region => label(regionKeys, region);
+-  const urgencyKey = level => level === 3 ? 'urgent' : level === 2 ? 'high' : 'standard';
+-  const unreadCount = () => state.notices.filter(notice => notice.unread).length;
+-  const userName = () => state.user.username === 'coordinator' ? t('coordinatorName') : state.user.username;
+-
+-  function setLanguage(language) {
+-    if (!['en', 'zh'].includes(language) || language === state.language) return;
+-    state.language = language;
+-    try { localStorage.setItem(languageKey, language); } catch { /* The current page can still switch. */ }
+-    renderLanguage();
+-    if (state.user) {
+-      renderChrome();
+-      renderNav();
+-      renderPage();
+-      $(`[data-language="${language}"]`, $('#page-content'))?.focus({ preventScroll: true });
+-    }
+-    $('#toast-region').replaceChildren();
+-  }
+-
+-  function renderLanguage() {
+-    document.documentElement.lang = state.language === 'zh' ? 'zh-CN' : 'en';
+-    $$('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+-    ['placeholder', 'aria-label', 'content'].forEach(attribute => {
+-      const keyAttribute = 'data-i18n-' + attribute;
+-      $$('[' + keyAttribute + ']').forEach(el => el.setAttribute(attribute,t(el.getAttribute(keyAttribute))));
+-    });
+-    setNavOpen($('.sidebar').classList.contains('open'));
+-    updatePasswordToggle();
+-  }
+-
+-  function updatePasswordToggle() {
+-    const showing = $('#password').type === 'text';
+-    const button = $('.password-toggle');
+-    button.setAttribute('aria-label', t(showing ? 'hidePassword' : 'showPassword'));
+-    button.setAttribute('aria-pressed', showing);
+-  }
+-
+-  const seed = {
+-    supplies: [
+-      { id: 1042, organizationId: 1, organization: 'North Depot', category: 'WATER', unit: 'BOX', region: 'NORTH', initialQuantity: 180, remainingQuantity: 124, expiryDate: '2026-12-20' },
+-      { id: 1041, organizationId: 2, organization: 'South Depot', category: 'FOOD', unit: 'PACK', region: 'SOUTH', initialQuantity: 320, remainingQuantity: 214, expiryDate: '2027-01-12' },
+-      { id: 1040, organizationId: 1, organization: 'North Depot', category: 'BLANKET', unit: 'PIECE', region: 'NORTH', initialQuantity: 80, remainingQuantity: 63, expiryDate: '2027-04-03' },
+-      { id: 1039, organizationId: 2, organization: 'South Depot', category: 'WATER', unit: 'BOX', region: 'SOUTH', initialQuantity: 240, remainingQuantity: 78, expiryDate: '2026-12-18' },
+-      { id: 1038, organizationId: 1, organization: 'North Depot', category: 'FOOD', unit: 'PACK', region: 'NORTH', initialQuantity: 150, remainingQuantity: 0, expiryDate: '2026-12-16' }
+-    ],
+-    demands: [
+-      { id: 'DM-238', organization: 'East Shelter', category: 'WATER', unit: 'BOX', totalQuantity: 160, allocatedQuantity: 36, urgency: 3, region: 'EAST', createdAt: '2026-12-15T05:40:00' },
+-      { id: 'DM-237', organization: 'Harbour Relief Point', category: 'FOOD', unit: 'PACK', totalQuantity: 220, allocatedQuantity: 100, urgency: 2, region: 'SOUTH', createdAt: '2026-12-14T22:10:00' },
+-      { id: 'DM-236', organization: 'West Community Hub', category: 'BLANKET', unit: 'PIECE', totalQuantity: 70, allocatedQuantity: 70, urgency: 1, region: 'WEST', createdAt: '2026-12-14T17:24:00' },
+-      { id: 'DM-235', organization: 'East Shelter', category: 'FOOD', unit: 'PACK', totalQuantity: 120, allocatedQuantity: 0, urgency: 3, region: 'EAST', createdAt: '2026-12-14T14:08:00' }
+-    ],
+-    notices: [
+-      { type: 'critical', title: 'noticeUrgent', body: 'noticeUrgentBody', params: {id:'DM-238', percent:78, site:'East Shelter'}, time: [-12,'minute'], unread: true },
+-      { type: 'success', title: 'noticeAllocation', body: 'noticeAllocationBody', params: {quantity:48, unit:'BOX', site:'East Shelter'}, time: [-38,'minute'], unread: true },
+-      { type: 'info', title: 'noticeSync', body: 'noticeSyncBody', params: {depot:'North Depot', count:2}, time: [-1,'hour'], unread: true }
+-    ],
+-    allocations: [
+-      { id: 'AL-094', demand: 'DM-238', category: 'WATER', quantity: 48, unit: 'BOX', destination: 'East Shelter', status: 'IN_TRANSIT', updated: [-12,'minute'] },
+-      { id: 'AL-093', demand: 'DM-237', category: 'FOOD', quantity: 100, unit: 'PACK', destination: 'Harbour Relief Point', status: 'DELIVERED', updated: [-2,'hour'] },
+-      { id: 'AL-092', demand: 'DM-236', category: 'BLANKET', quantity: 70, unit: 'PIECE', destination: 'West Community Hub', status: 'DELIVERED', updated: [-1,'day'] }
+-    ]
+-  };
+-  state.supplies = structuredClone(seed.supplies); state.demands = structuredClone(seed.demands); state.notices = structuredClone(seed.notices); state.allocations = structuredClone(seed.allocations);
+-
+-  const roles = {COORDINATOR:'roleCoordinator', SITE:'roleSite', PROVIDER:'roleProvider'};
+-  const navByRole = {
+-    COORDINATOR: [['overview','overview','i-grid'],['demands','demands','i-pin'],['recommendations','recommendations','i-spark'],['inventory','inventory','i-box'],['allocations','allocations','i-truck'],['notifications','notifications','i-bell'],['settings','settings','i-settings']],
+-    SITE: [['overview','siteOverview','i-grid'],['demands','siteDemands','i-pin'],['allocations','siteAllocations','i-truck'],['notifications','updates','i-bell'],['settings','settings','i-settings']],
+-    PROVIDER: [['overview','providerOverview','i-grid'],['inventory','providerInventory','i-box'],['allocations','allocations','i-truck'],['notifications','updates','i-bell'],['settings','settings','i-settings']]
+-  };
+-
+-  function escapeHtml(value) { return String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
+-  function icon(name) { return `<svg class="icon" aria-hidden="true"><use href="#${name}"></use></svg>`; }
+-  function toast(title, message, type = '', params) {
+-    const node = document.createElement('div');
+-    node.className = `toast ${type}`;
+-    node.innerHTML = `<strong>${h(title)}</strong>${message ? `<span>${h(message,params)}</span>` : ''}`;
+-    $('#toast-region').append(node);
+-    setTimeout(() => node.remove(), 4200);
+-  }
+-  function setLoading(button, loading) {
+-    button.disabled = loading;
+-    button.querySelector('.spinner').hidden = !loading;
+-    button.querySelector('span:last-of-type').textContent = t(loading ? 'working' : 'enterWorkspace');
+-  }
+-  const roleMessage = () => roles[state.user?.role] || roles.COORDINATOR;
+-  function initials(name) { return (name || 'LH').split(/\s+/).map(x => x[0]).slice(0,2).join('').toUpperCase(); }
+-  function formatDate(value, short = false) {
+-    const date = new Date(String(value).slice(0,10) + 'T00:00:00Z');
+-    if (!Number.isFinite(date.getTime())) return t('unknown');
+-    return new Intl.DateTimeFormat(locale(), {timeZone:'UTC', day:'numeric', month:'short', ...(short ? {} : {year:'numeric'})}).format(date);
+-  }
+-  function weekday(index, width = 'narrow') {
+-    return new Intl.DateTimeFormat(locale(), {timeZone:'UTC', weekday:width}).format(new Date(Date.UTC(2026,11,14+index)));
+-  }
+-  function relativeTime([value, unit]) {
+-    return value === 0 ? t('justNow') : new Intl.RelativeTimeFormat(locale(), {numeric:'auto'}).format(value, unit);
+-  }
+-  const statusLabel = code => label({IN_TRANSIT:'inTransit',DELIVERED:'delivered',PENDING:'pendingReview',CANCELLED:'cancelled'}, code);
+-  function categoryClass(category) { return String(category || '').toLowerCase().replace(/[^a-z]/g, ''); }
+-  function coverage(demand) { return Math.min(100, Math.round((demand.allocatedQuantity / demand.totalQuantity) * 100)); }
+-  function visibleSupplies() { if (state.user?.role === 'PROVIDER') return state.supplies.filter(s => s.organizationId === state.user.organizationId); return state.supplies; }
+-  function visibleDemands() { if (state.user?.role === 'SITE') return state.demands.filter(d => d.organization === 'East Shelter'); return state.demands; }
+-
+-  async function api(path, options = {}) { const response = await fetch(`/api/${path}`, { credentials:'same-origin', headers:{'Content-Type':'application/json', ...(options.headers || {})}, ...options }); const raw = await response.text(); let data = null; try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; } if (!response.ok) { const error = new Error(data?.message || `Request failed (${response.status})`); error.status = response.status; throw error; } return data; }
+-  async function attemptLogin(username, password) { try { const identity = await api('auth/login', {method:'POST', body:JSON.stringify({username,password})}); return {...identity, demo:false}; } catch (error) { if ([400,401,403].includes(error.status)) throw error; const demoUsers = new Set(['provider','partner','coordinator','site']); if (!demoUsers.has(username)) throw Object.assign(new Error('Invalid demo user'), {messageKey:'invalidDemo'}); const role = username === 'site' ? 'SITE' : username === 'provider' || username === 'partner' ? 'PROVIDER' : 'COORDINATOR'; return {username, role, organizationId: role === 'SITE' ? 4 : role === 'PROVIDER' ? (username === 'partner' ? 2 : 1) : 3, demo:true}; } }
+-
+-  function renderNav() { const nav = $('#main-nav'); nav.innerHTML = (navByRole[state.user.role] || navByRole.COORDINATOR).map(([page,label,ico]) => `<button class="nav-item ${state.page === page ? 'active' : ''}" data-page="${page}"${state.page === page ? ' aria-current="page"' : ''}>${icon(ico)}<span class="nav-label">${h(label)}</span>${page === 'notifications' && unreadCount() ? `<span class="nav-count">${number(unreadCount())}</span>` : ''}</button>`).join(''); $$('.nav-item', nav).forEach(button => button.addEventListener('click', () => { state.page = button.dataset.page; setNavOpen(false); renderNav(); renderPage(); $('#page-heading').focus({preventScroll:true}); })); }
+-  function renderChrome() {
+-    $('#user-name').textContent = userName();
+-    $('#user-role').textContent = t(roleMessage());
+-    $('.notification-count').textContent = number(unreadCount());
+-    $('.notification-count').classList.toggle('hidden', !unreadCount());
+-    $('#notification-button').setAttribute('aria-label', unreadCount() ? t('notificationsWithUnread',{count:number(unreadCount())}) : t('notifications'));
+-  }
+-  function renderShell() {
+-    $('#login-screen').classList.add('hidden');
+-    $('#workspace').classList.remove('hidden');
+-    $('#demo-banner').classList.toggle('hidden', !state.demo);
+-    $('#user-avatar').textContent = initials(state.user.username === 'coordinator' ? 'Liu Hongming' : state.user.username);
+-    renderChrome();
+-    renderNav();
+-    renderPage();
+-    hydrateSupplies();
+-  }
+-  async function hydrateSupplies() { if (state.demo) return; try { const activeUser = state.user; const rows = await api('supplies?availableOnly=false&limit=100&offset=0'); if (state.user !== activeUser) return; if (Array.isArray(rows)) { state.supplies = rows.map(row => ({...row, organization: row.organization || (row.organizationId === 1 ? 'North Depot' : row.organizationId === 2 ? 'South Depot' : 'Network depot')})); if (['overview','inventory','recommendations'].includes(state.page) && !$('#modal-root').open) renderPage(); } } catch { toast('previewInventory','previewInventoryBody','error'); } }
+-  function pageHeader(title, action = '') {
+-    return `<header class="page-heading"><h1 id="page-heading" tabindex="-1">${h(title)}</h1>${action}</header>`;
+-  }
+-
+-  function pageName() {
+-    return (navByRole[state.user?.role] || navByRole.COORDINATOR).find(([page]) => page === state.page)?.[1] || state.page;
+-  }
+-  function statCard(value, label, ico, trend, tone = '') { return `<div class="stat-card"><div class="stat-icon ${tone}">${icon(ico)}</div><div class="stat-value">${value}</div><div class="stat-name">${h(label)}</div>${trend ? `<div class="stat-trend">${trend}</div>` : ''}</div>`; }
+-  function noticeBody({body, params}) {
+-    if (body === 'noticeUrgentBody') return h(body, {...params, percent:percent(params.percent), site:organizationName(params.site)});
+-    if (body === 'noticeAllocationBody') return h(body, {quantity:quantity(params.quantity,params.unit), site:organizationName(params.site)});
+-    return h(body, {depot:organizationName(params.depot), count:number(params.count)});
+-  }
+-
+-  function renderOverview() {
+-    const supplies = visibleSupplies(); const demands = visibleDemands(); const open = demands.filter(d => d.totalQuantity > d.allocatedQuantity); const inventory = supplies.reduce((n,s) => n + s.remainingQuantity,0); const urgent = open.filter(d => d.urgency === 3);
+-    const depots = new Set(supplies.filter(s => s.remainingQuantity > 0).map(s => s.organizationId)).size;
+-    return pageHeader(pageName(), '<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' '+h('newDemand')+'</button>') + `<div class="dashboard-grid">${statCard(number(open.length),'openRequests','i-pin',h('urgentToday',{count:number(urgent.length)}))}${statCard(number(inventory),'unitsReady','i-box',h('depotCountValue',{count:number(depots)}))} ${statCard(percent(78),'coverageWeek','i-spark',h('weekChange',{percent:percent(12)}))} ${statCard(number(unreadCount()),'needsAttention','i-bell','','warn')}</div><div class="columns-2"><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('coordinationPulse')}</h2></div><button class="text-button" data-page-link="notifications">${h('viewAll')}</button></div><div class="activity-list">${state.notices.map((n,i)=>`<div class="activity-item"><div class="activity-marker ${n.type==='critical'?'warn':''}">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div class="activity-copy"><strong>${h(n.title)}</strong><p>${noticeBody(n)}</p></div><div class="activity-time">${relativeTime(n.time)}</div></div>`).join('')}</div></section><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('weeklyCoverage')}</h2></div><span class="status-pill success">+12%</span></div><div class="coverage-chart"><i class="chart-line one"></i><i class="chart-line two"></i><i class="chart-line three"></i>${[58,72,63,84,78,91,78].map((v,i)=>`<div class="bar-wrap"><div class="bar" style="height:${v}%"></div><span class="bar-label">${weekday(i)}</span></div>`).join('')}</div><div class="chart-caption">${h('chartBestDay',{day:weekday(5,'long'),rate:percent(91)})}</div></section></div>`;
+-  }
+-  function renderDemands() { const demands = visibleDemands(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' '+h('newDemand')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="demand-search" placeholder="${h('searchDemands')}" aria-label="${h('searchDemands')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('filters')}</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('request')}</th><th scope="col">${h('need')}</th><th scope="col">${h('urgency')}</th><th scope="col">${h('coverage')}</th><th scope="col">${h('state')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody id="demand-rows">${demands.map(d=>demandRow(d)).join('')}</tbody></table></div></section>`; }
+-  function demandRow(d) { const cover = coverage(d); return `<tr><td><div class="item-name" id="demand-${escapeHtml(d.id)}"><span class="item-swatch ${categoryClass(d.category)}"></span>${escapeHtml(d.id)}<span class="muted">· ${escapeHtml(organizationName(d.organization))}</span></div><small class="muted">${formatDate(d.createdAt.slice(0,10))} · ${escapeHtml(regionName(d.region))}</small></td><td>${escapeHtml(categoryName(d.category))}<br><span class="muted">${number(d.allocatedQuantity)} / ${escapeHtml(quantity(d.totalQuantity,d.unit))}</span></td><td><span class="status-pill ${d.urgency===3?'danger':d.urgency===2?'warning':''}">${h(urgencyKey(d.urgency))}</span></td><td><div class="mini-progress"><span style="width:${cover}%"></span></div><small class="muted">${percent(cover)}</small></td><td><span class="status-pill ${cover===100?'success':'warning'}">${h(cover===100?'covered':'demandOpen')}</span></td><td><button class="text-button" data-demand-id="${d.id}" aria-describedby="demand-${escapeHtml(d.id)}">${h('openDetails')}</button></td></tr>`; }
+-  function renderInventory() { const supplies = visibleSupplies(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-supply">'+icon('i-plus')+' '+h('registerBatch')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="inventory-search" placeholder="${h('searchInventory')}" aria-label="${h('searchInventory')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('availableOnly')}</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('batch')}</th><th scope="col">${h('depot')}</th><th scope="col">${h('available')}</th><th scope="col">${h('expiry')}</th><th scope="col">${h('readiness')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${supplies.map(s=>`<tr><td><div class="item-name" id="supply-${escapeHtml(s.id)}"><span class="item-swatch ${categoryClass(s.category)}"></span>${escapeHtml(categoryName(s.category))}</div><small class="muted">#${escapeHtml(s.id)} · ${escapeHtml(unitName(s.unit))}</small></td><td>${escapeHtml(organizationName(s.organization))}<br><small class="muted">${escapeHtml(regionName(s.region))}</small></td><td><strong>${number(s.remainingQuantity)}</strong> <span class="muted">/ ${number(s.initialQuantity)}</span></td><td><span class="status-pill ${s.expiryDate <= '2026-12-20'?'warning':''}">${formatDate(s.expiryDate)}</span></td><td><div class="mini-progress"><span style="width:${Math.round(s.remainingQuantity/s.initialQuantity*100)}%"></span></div><small class="muted">${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</small></td><td><button class="text-button" data-supply-id="${escapeHtml(s.id)}" aria-describedby="supply-${escapeHtml(s.id)}">${h('details')}</button></td></tr>`).join('')}</tbody></table></div></section>`; }
+-  const weightProfiles = {
+-    balanced: {label:'balanced', score:78, weights:[40,30,30], urgency:82, confirm:'confirmBalanced'},
+-    urgency: {label:'urgencyFirst', score:86, weights:[70,15,15], urgency:96, confirm:'confirmUrgency'}
+-  };
+-
+-  function renderRecommendations() {
+-    const demand = state.demands.find(d => d.id === 'DM-238');
+-    const supply = state.supplies.find(s => s.id === 1042) || seed.supplies[0];
+-    const profile = weightProfiles[state.compareMode];
+-    const factors = [
+-      ['urgency', h('criticalLevel',{level:3}), profile.urgency],
+-      ['shelfLife', h('daysRemaining',{count:5}), 78],
+-      ['distance', h('distanceBreakdown',{count:6}), 64]
+-    ];
+-    return pageHeader(pageName()) + `
+-      <section class="panel match-panel" aria-labelledby="match-title">
+-        <header class="match-header">
+-          <div>
+-            <h2 id="match-title">${h('matchFor',{id:demand.id,category:categoryName(demand.category),site:organizationName(demand.organization)})}</h2>
+-            <p>${h('batchAtDepot',{depot:organizationName(supply.organization),id:supply.id})}</p>
+-          </div>
+-          <span class="status-pill danger">${h('urgent')}</span>
+-        </header>
+-        <dl class="match-summary">
+-          <div><dt>${h('recommended')}</dt><dd>${escapeHtml(quantity(48,supply.unit))}</dd></div>
+-          <div><dt>${h('available')}</dt><dd>${escapeHtml(quantity(supply.remainingQuantity,supply.unit))}</dd></div>
+-          <div><dt>${h('expiryDate')}</dt><dd><time datetime="${escapeHtml(supply.expiryDate)}">${formatDate(supply.expiryDate)}</time></dd></div>
+-        </dl>
+-        <fieldset class="weight-options">
+-          <legend>${h('weightPreset')}</legend>
+-          <div class="choice-grid">${Object.entries(weightProfiles).map(([value, choice]) => `
+-            <label class="choice-option">
+-              <input type="radio" name="weight-mode" value="${value}" ${state.compareMode === value ? 'checked' : ''}>
+-              <span>${h(choice.label)}</span><strong>${number(choice.score)}/100</strong>
+-            </label>`).join('')}</div>
+-        </fieldset>
+-        <table class="data-table factors-table">
+-          <caption>${h('explainScore')}</caption>
+-          <thead><tr><th scope="col">${h('factor')}</th><th scope="col">${h('score')}</th><th scope="col">${h('weight')}</th></tr></thead>
+-          <tbody>${factors.map(([name, detail, score], index) => `
+-            <tr><th scope="row"><strong>${h(name)}</strong><span>${detail}</span></th>
+-            <td>${number(score)}/100</td><td>${percent(profile.weights[index])}</td></tr>`).join('')}</tbody>
+-        </table>
+-        <div class="form-actions">
+-          <button type="button" class="secondary-button" data-action="dismiss-recommendation">${h('keepReviewing')}</button>
+-          <button type="button" class="primary-button" data-action="confirm-allocation">${h(profile.confirm)}</button>
+-        </div>
+-      </section>`;
+-  }
+-  function renderAllocations() { return pageHeader(pageName(),'<button class="primary-button" data-page-link="recommendations">'+icon('i-spark')+' '+h('openRecommendations')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" placeholder="${h('searchAllocations')}" aria-label="${h('searchAllocations')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('allStates')}</button></div><table class="data-table"><thead><tr><th scope="col">${h('allocation')}</th><th scope="col">${h('destination')}</th><th scope="col">${h('quantity')}</th><th scope="col">${h('status')}</th><th scope="col">${h('updated')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${state.allocations.map(a=>`<tr><td><div class="item-name" id="allocation-${escapeHtml(a.id)}">${a.id}</div><small class="muted">${a.demand} · ${escapeHtml(categoryName(a.category))}</small></td><td>${escapeHtml(organizationName(a.destination))}</td><td>${escapeHtml(quantity(a.quantity,a.unit))}</td><td><span class="status-pill ${a.status==='DELIVERED'?'success':a.status==='CANCELLED'?'danger':'warning'}">${statusLabel(a.status)}</span></td><td class="muted">${relativeTime(a.updated)}</td><td><button class="text-button" data-allocation-id="${a.id}" aria-describedby="allocation-${escapeHtml(a.id)}">${h('openDetails')}</button></td></tr>`).join('')}</tbody></table></section>`; }
+-  function renderNotifications() { return pageHeader(pageName(),`<button class="secondary-button" data-action="mark-read">${h('markAllRead')}</button>`) + `<div class="columns-2"><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('unreadCount',{count:number(unreadCount())})}</h2></div></div><div class="notice-list">${state.notices.map(n=>`<article class="notice-card ${n.unread?'unread':''}"><div class="notice-icon">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div><strong>${h(n.title)}</strong><p>${noticeBody(n)}</p><time>${relativeTime(n.time)}</time></div></article>`).join('')}</div></section><section class="panel"><h2 class="panel-title">${h('notificationPreferences')}</h2>${['urgentRequests','allocationStatus','inventoryAlerts'].map((key,i)=>`<label class="pref-row"><span><strong>${h(key)}</strong></span><input type="checkbox" ${i<2?'checked':''}><i class="switch" aria-hidden="true"></i></label>`).join('')}</section></div>`; }
+-  function renderSettings() {
+-    const options = [['en','en','English'], ['zh','zh-CN','简体中文']];
+-    return pageHeader('settings') + `
+-      <fieldset class="panel settings-panel">
+-        <legend>${h('language')}</legend>
+-        <div class="language-options">${options.map(([lang,locale,name]) => `
+-          <label class="choice-option">
+-            <input type="radio" name="language" data-language="${lang}" value="${lang}" ${state.language === lang ? 'checked' : ''}>
+-            <span lang="${locale}">${name}</span>
+-          </label>`).join('')}</div>
+-      </fieldset>`;
+-  }
+-  function renderPage() {
+-    const pages = {overview:renderOverview,demands:renderDemands,inventory:renderInventory,recommendations:renderRecommendations,allocations:renderAllocations,notifications:renderNotifications,settings:renderSettings};
+-    $('#page-content').innerHTML = (pages[state.page] || renderOverview)();
+-    bindPageActions();
+-  }
+-  function bindPageActions() { $$('[data-page-link]').forEach(el => el.addEventListener('click', () => { state.page = el.dataset.pageLink; renderNav(); renderPage(); })); $$('[data-action]').forEach(el => el.addEventListener('click', () => handleAction(el.dataset.action))); $$('.data-table [data-demand-id]').forEach(el => el.addEventListener('click', () => openDemand(el.dataset.demandId))); $$('.data-table [data-supply-id]').forEach(el => el.addEventListener('click', () => openSupply(el.dataset.supplyId))); $$('.data-table [data-allocation-id]').forEach(el => el.addEventListener('click', () => openAllocation(el.dataset.allocationId))); const search = $('#demand-search'); if (search) search.addEventListener('input', () => { const term = search.value.toLowerCase(); $$('#demand-rows tr').forEach(row => row.classList.toggle('hidden', !row.textContent.toLowerCase().includes(term))); }); }
+-  function openDemand(id) { const d = state.demands.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">${h('requestRef',{id:d.id})}</div><h2>${h('demandDetailTitle',{category:categoryName(d.category),site:organizationName(d.organization)})}</h2><p class="muted">${escapeHtml(regionName(d.region))} · ${h('createdDate',{date:formatDate(d.createdAt)})}</p><div class="modal-stat-grid"><div><b>${number(d.totalQuantity-d.allocatedQuantity)}</b><span>${h('stillNeeded')}</span></div><div><b>${d.urgency}/3</b><span>${h('urgencyLevel')}</span></div><div><b>${percent(coverage(d))}</b><span>${h('coveredLabel')}</span></div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button><button class="primary-button" data-action="recommend-from-modal">${h('findMatch')} ${icon('i-arrow')}</button></div>`); }
+-  function openSupply(id) { const s = state.supplies.find(x=>String(x.id)===String(id)); showModal(`<div class="modal-eyebrow">${h('batchRef',{id:s.id})}</div><h2>${escapeHtml(categoryName(s.category))}</h2><p class="muted">${escapeHtml(organizationName(s.organization))} · ${escapeHtml(regionName(s.region))}</p><div class="modal-stat-grid"><div><b>${number(s.remainingQuantity)}</b><span>${h('availableUnits')}</span></div><div><b>${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</b><span>${h('remaining')}</span></div><div><b>${formatDate(s.expiryDate,true)}</b><span>${h('expiryDate')}</span></div></div><div class="modal-actions"><button class="primary-button" data-close-modal>${h('done')}</button></div>`); }
+-  function openAllocation(id) { const a = state.allocations.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">${h('allocationRef',{id:a.id})}</div><h2>${h('allocationDetailTitle',{category:categoryName(a.category),site:organizationName(a.destination)})}</h2><p class="muted">${escapeHtml(quantity(a.quantity,a.unit))} · ${a.demand}</p><div class="allocation-stepper"><div class="step active"><span>✓</span>${h('confirmed')}</div><div class="step ${a.status!=='PENDING'?'active':''}"><span>${a.status==='PENDING'?'2':'✓'}</span>${h('inTransit')}</div><div class="step ${a.status==='DELIVERED'?'active':''}"><span>3</span>${h('delivered')}</div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button><button class="primary-button" data-close-modal>${h('updateStatus')}</button></div>`); }
+-  function showModal(body) {
+-    const dialog = $('#modal-root');
+-    dialog.innerHTML = body;
+-    $('h2',dialog).id = 'modal-heading';
+-    dialog.showModal();
+-  }
+-
+-  function closeModal() {
+-    const dialog = $('#modal-root');
+-    if (dialog.open) dialog.close();
+-  }
+-
+-  $('#modal-root').addEventListener('click', event => {
+-    const dialog = event.currentTarget;
+-    const target = event.target;
+-    if (target === dialog) {
+-      const bounds = dialog.getBoundingClientRect();
+-      if (event.clientX < bounds.left || event.clientX > bounds.right ||
+-          event.clientY < bounds.top || event.clientY > bounds.bottom) closeModal();
+-    } else if (target.closest('[data-close-modal]')) {
+-      closeModal();
+-    } else {
+-      const action = target.closest('[data-action]')?.dataset.action;
+-      if (action) handleAction(action);
+-    }
+-  });
+-
+-  function fieldError(id, key, params) {
+-    const input = document.getElementById(id);
+-    document.getElementById(input.getAttribute('aria-describedby')).textContent = t(key, params);
+-    input.setAttribute('aria-invalid', 'true');
+-    input.focus();
+-  }
+-
+-  function showForm(type) { const demand = type === 'demand'; showModal(`<h2>${h(demand?'newDemand':'registerBatch')}</h2><form id="modal-form" novalidate><label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category"><option value="WATER">${h('water')}</option><option value="FOOD">${h('food')}</option><option value="BLANKET">${h('blanket')}</option></select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region">${Object.keys(regionKeys).map(code=>`<option value="${code}">${escapeHtml(regionName(code))}</option>`).join('')}</select></div></div>${demand?`<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>`:`<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`); $('#modal-form').addEventListener('submit', e => { e.preventDefault(); const data = Object.fromEntries(new FormData(e.target)); for (const input of $$('[aria-invalid="true"]',e.target)) { input.removeAttribute('aria-invalid'); document.getElementById(input.getAttribute('aria-describedby')).textContent = ''; } if (!Number.isInteger(Number(data.quantity)) || Number(data.quantity) < 1) { return fieldError('modal-quantity','invalidQuantity'); } if (!demand && (!data.expiryDate || data.expiryDate < today || $('#modal-expiryDate').validity.badInput || $('#modal-expiryDate').validity.rangeOverflow)) { return fieldError('modal-expiryDate','invalidExpiry',{date:formatDate(today)}); } if (demand) { state.demands.unshift({id:`DM-${240 + state.demands.length}`,organization:'East Shelter',category:data.category,unit:data.category==='WATER'?'BOX':data.category==='FOOD'?'PACK':'PIECE',totalQuantity:Number(data.quantity),allocatedQuantity:0,urgency:Number(data.urgency),region:data.region,createdAt:new Date().toISOString()}); closeModal(); toast('needLogged'); state.page='demands'; renderNav(); renderPage(); } else { const unit = data.category==='WATER'?'BOX':data.category==='FOOD'?'PACK':'PIECE'; state.supplies.unshift({id:1043+state.supplies.length,organizationId:state.user.organizationId || 1,organization:state.user.username==='partner'?'South Depot':'North Depot',category:data.category,unit,region:data.region,initialQuantity:Number(data.quantity),remainingQuantity:Number(data.quantity),expiryDate:data.expiryDate}); closeModal(); toast('batchRegistered'); state.page='inventory'; renderNav(); renderPage(); } }); }
+-  function handleAction(action) { if (action === 'new-demand') showForm('demand'); if (action === 'new-supply') showForm('supply'); if (action === 'confirm-allocation') { closeModal(); const d = state.demands.find(x=>x.id==='DM-238'); d.allocatedQuantity += 48; const s=state.supplies.find(x=>x.id===1042) || (state.demo ? null : structuredClone(seed.supplies[0])); if (s && state.supplies.includes(s)) s.remainingQuantity -= 48; state.allocations.unshift({id:'AL-095',demand:d.id,category:d.category,quantity:48,unit:d.unit,destination:d.organization,status:'PENDING',updated:[0,'minute']}); toast('allocationReady','allocationReadyBody','',{quantity:quantity(48,d.unit)}); state.page='allocations'; renderNav(); renderPage(); } if (action === 'dismiss-recommendation') toast('keptForReview','keptForReviewBody'); if (action === 'mark-read') { state.notices.forEach(n=>n.unread=false); toast('allRead'); renderChrome(); renderNav(); renderPage(); } if (action === 'recommend-from-modal') { closeModal(); state.page='recommendations'; renderNav(); renderPage(); } }
+-
+-  $('#login-form').addEventListener('submit', async event => {
+-    event.preventDefault();
+-    const username = $('#username').value.trim().toLowerCase();
+-    const password = $('#password').value;
+-    for (const id of ['username','password']) {
+-      document.getElementById(id).removeAttribute('aria-invalid');
+-      document.getElementById(id + '-error').textContent = '';
+-    }
+-    if (!username) return fieldError('username','missingUsername');
+-    if (!password) return fieldError('password','missingPassword');
+-    const button = $('#login-button');
+-    if (button.disabled) return;
+-    setLoading(button,true);
+-    try {
+-      state.user = await attemptLogin(username,password);
+-      state.demo = state.user.demo;
+-      renderShell();
+-      $('#page-heading').focus({preventScroll:true});
+-    } catch (error) {
+-      const key = error.messageKey || ([401,403].includes(error.status) ? 'invalidCredentials' : error.status === 400 ? 'invalidLoginInput' : 'loginUnavailable');
+-      fieldError('password',key);
+-    } finally { setLoading(button,false); }
+-  });
+-  $$('.demo-grid button').forEach(button => button.addEventListener('click', () => { $('#username').value = button.dataset.demoUser; $('#password').value = 'demo-preview'; $('#login-form').requestSubmit(); }));
+-  $('.password-toggle').addEventListener('click', () => { const input = $('#password'); input.type = input.type === 'password' ? 'text' : 'password'; updatePasswordToggle(); });
+-  function setNavOpen(open) {
+-    const button = $('#mobile-menu');
+-    $('.sidebar').classList.toggle('open', open);
+-    button.setAttribute('aria-expanded', String(open));
+-    button.setAttribute('aria-label', t(open ? 'closeNavigation' : 'openNavigation'));
+-  }
+-  $('#mobile-menu').addEventListener('click', () => {
+-    const open = $('#mobile-menu').getAttribute('aria-expanded') !== 'true';
+-    setNavOpen(open);
+-    if (open) ($('#main-nav [aria-current="page"]') || $('#main-nav button'))?.focus();
+-  });
+-  $('.sidebar').addEventListener('keydown', event => {
+-    if (event.key === 'Escape' && $('#mobile-menu').getAttribute('aria-expanded') === 'true') {
+-      setNavOpen(false);
+-      $('#mobile-menu').focus();
+-    }
+-  });
+-  $('#refresh-button').addEventListener('click', () => { toast('refreshed'); renderPage(); });
+-  $('#notification-button').addEventListener('click', () => { state.page='notifications'; renderNav(); renderPage(); setNavOpen(false); $('#page-heading').focus({preventScroll:true}); });
+-  $('#page-content').addEventListener('change', event => {
+-    const {name, value} = event.target;
+-    if (name === 'language') setLanguage(value);
+-    if (name === 'weight-mode' && Object.hasOwn(weightProfiles,value)) {
+-      state.compareMode = value;
+-      renderPage();
+-      $(`input[name="weight-mode"][value="${value}"]`).focus({preventScroll:true});
+-    }
+-  });
+-  $('#user-menu').addEventListener('click', () => { showModal(`<h2>${h('account')}</h2><p class="muted">${escapeHtml(state.user.username)} · ${h(roleMessage())}</p><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('stayHere')}</button><button class="primary-button" data-action="logout">${h('signOut')} ${icon('i-logout')}</button></div>`); $('#modal-root [data-action="logout"]').addEventListener('click', async () => { try { await api('auth/logout',{method:'POST'}); } catch {} closeModal(); state.user=null; state.demo=false; $('#workspace').classList.add('hidden'); $('#login-screen').classList.remove('hidden'); setNavOpen(false); state.page='overview'; $('#login-form').reset(); $('#username').focus(); $('#password').type = 'password'; updatePasswordToggle(); toast('signedOut'); }); });
+-  renderLanguage();
+-})();
+diff --git a/src/main/webapp/index.html b/src/main/webapp/index.html
+deleted file mode 100644
+index 6849d19..0000000
+--- a/src/main/webapp/index.html
++++ /dev/null
+@@ -1,76 +0,0 @@
+-<!doctype html>
+-<html lang="en">
+-<head>
+-  <meta charset="utf-8">
+-  <meta name="viewport" content="width=device-width, initial-scale=1">
+-  <meta name="theme-color" content="#071521">
+-  <meta name="description" content="ReliefMatch emergency supply and demand coordination platform" data-i18n-content="metaDescription">
+-  <title data-i18n="tabTitle">ReliefMatch · coordination console</title>
+-  <link rel="preconnect" href="https://fonts.googleapis.com">
+-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+-  <link rel="stylesheet" href="app.css">
+-</head>
+-<body>
+-  <svg class="svg-sprite" aria-hidden="true">
+-    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+-    <symbol id="i-box" viewBox="0 0 24 24"><path d="m4 7 8-4 8 4v10l-8 4-8-4V7Z"/><path d="m4 7 8 4 8-4M12 11v10"/></symbol>
+-    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-12A7 7 0 1 0 5 9c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.3"/></symbol>
+-    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
+-    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+-    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+-    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
+-    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+-    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+-    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
+-    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+-    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+-    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+-    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a2 2 0 0 1-2.8 2.8l-.1-.1a2 2 0 0 0-3.4 1.4v.2a2 2 0 0 1-4 0v-.2a2 2 0 0 0-3.4-1.4l-.1.1A2 2 0 0 1 3 15.1l.1-.1A2 2 0 0 0 1.7 11.6h-.2a2 2 0 0 1 0-4h.2A2 2 0 0 0 3.1 4.2L3 4.1A2 2 0 0 1 5.8 1.3l.1.1a2 2 0 0 0 3.4-1.4v-.2a2 2 0 0 1 4 0V0a2 2 0 0 0 3.4 1.4l.1-.1A2 2 0 0 1 19.6 4l-.1.1a2 2 0 0 0 1.4 3.4h.2a2 2 0 0 1 0 4h-.2a2 2 0 0 0-1.5 3.5Z"/></symbol>
+-  </svg>
+-
+-  <div id="app" class="app-shell">
+-    <main id="login-screen" class="login-screen">
+-      <section class="login-card" aria-labelledby="login-heading">
+-        <div class="brand-mark"><span class="brand-dot" aria-hidden="true"></span>ReliefMatch</div>
+-        <h1 id="login-heading" data-i18n="signIn">Sign in</h1>
+-        <form id="login-form" novalidate>
+-          <label class="field-label" for="username" data-i18n="username">Username</label>
+-          <input class="text-input" id="username" name="username" autocomplete="username" required aria-describedby="username-error">
+-          <div class="field-error" aria-live="polite" id="username-error"></div>
+-          <label class="field-label" for="password" data-i18n="password">Password</label>
+-          <div class="password-wrap"><input class="text-input" id="password" name="password" type="password" autocomplete="current-password" required aria-describedby="password-error"><button class="icon-button password-toggle" type="button" aria-label="Show password" data-i18n-aria-label="showPassword">◉</button></div>
+-          <div class="field-error" aria-live="polite" id="password-error"></div>
+-          <button class="primary-button full" id="login-button" type="submit"><span class="spinner" hidden aria-hidden="true"></span><span data-i18n="enterWorkspace">Enter workspace</span></button>
+-        </form>
+-        <div class="demo-accounts"><h2 class="demo-title" id="demo-heading" data-i18n="demoAccess">Demo accounts</h2><div class="demo-grid" role="group" aria-labelledby="demo-heading"><button type="button" data-demo-user="coordinator" data-i18n="roleCoordinator">Coordinator</button><button type="button" data-demo-user="site" data-i18n="roleSite">Shelter lead</button><button type="button" data-demo-user="provider" data-i18n="roleProviderShort">Provider</button></div></div>
+-      </section>
+-    </main>
+-    <section id="workspace" class="workspace hidden">
+-      <aside class="sidebar">
+-        <div class="sidebar-brand"><div class="brand-mark"><span class="brand-dot"></span>ReliefMatch</div></div>
+-        <div class="sidebar-rule"></div>
+-        <nav id="main-nav" class="main-nav" aria-label="Main navigation" data-i18n-aria-label="mainNavigation"></nav>
+-        <div class="sidebar-bottom">
+-          <button class="user-chip" id="user-menu" type="button" aria-haspopup="dialog"><span class="avatar" aria-hidden="true" id="user-avatar">LH</span><span class="user-meta"><strong id="user-name"></strong><span id="user-role"></span></span><span class="user-menu-dots" aria-hidden="true">•••</span></button>
+-        </div>
+-      </aside>
+-      <main class="main-content">
+-        <header class="topbar">
+-          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation" aria-controls="main-nav" aria-expanded="false" data-i18n-aria-label="openNavigation"><span aria-hidden="true">☰</span></button>
+-          <div class="top-actions">
+-            <span id="demo-banner" class="demo-badge hidden" data-i18n="demoBadge">Demo: local data</span>
+-            <button class="top-icon" id="refresh-button" type="button" aria-label="Refresh data" data-i18n-aria-label="refreshData"><span aria-hidden="true">↻</span></button>
+-            <button class="notification-button" id="notification-button" type="button" aria-label="Notifications" data-i18n-aria-label="notifications"><svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg><span class="notification-count" aria-hidden="true"></span></button>
+-          </div>
+-        </header>
+-        <div id="page-content" class="page-content"></div>
+-      </main>
+-    </section>
+-    <div id="toast-region" class="toast-region" role="status"></div>
+-    <dialog id="modal-root" class="modal-card" aria-labelledby="modal-heading"></dialog>
+-  </div>
+-  <script src="i18n.js"></script>
+-  <script src="app.js"></script>
+-</body>
+-</html>

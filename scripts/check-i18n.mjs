@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
 
-const read = name => readFileSync(new URL('../src/main/webapp/' + name, import.meta.url), 'utf8');
+const read = name => readFileSync(new URL('../reliefmatch/src/main/webapp/' + name, import.meta.url), 'utf8');
 const context = vm.createContext({});
 vm.runInContext(read('i18n.js'), context);
 const {messages, translate} = context.ReliefMatchI18n;
