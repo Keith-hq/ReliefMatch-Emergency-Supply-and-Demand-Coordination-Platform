@@ -443,3 +443,13 @@
 - **验证与结果**：主分支 GitHub Actions 运行 [50328799484](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50328799484) 对提交 `d97bf7206cb8376d55aaa821d8940ac55d68e298255fedd826ecaebcdb81493b` 完成 `verify`、浏览器与恢复检查、制品核验及线上部署，结论 `success`。发布日志为 `Verified deployment healthy`，部署 WAR 的 SHA-256 为 `8ab0659bdd0f328c47db3d641bb2a8b76d7eea8745ddee514250485cbff58e49`。终端请求公网根页面、JS、CSS、翻译脚本、Swagger、OpenAPI 和 readiness 均返回 HTTP 200。readiness 确认业务数据库连接正常。公网 health 不显示队列详情，队列状态由接收器通过本机 WildFly 管理端在发布前核验。
 - **证据与提交**：具体配置及验证摘要见[线上切换证据](docs/ai4se/evidence/2026-12-18-online-cutover-success.md)、[主机运行说明](deploy/demo/README.md)和 [CI 工作流](.github/workflows/verify.yml)。本次记录与证据提交为 `e6eb24dda6aec86fcbf718016d6f09dc0bc5536fa2479bf56d61214b2250fe5d`，变更快照见 [e6eb24d.patch](docs/ai4se/commits/e6eb24d.patch)。GitHub `master` 已快进同步至 `d97bf72`。
 - **待办**：无需再配置 `RELIEFMATCH_PRECONFIGURE_KEY`。本次仅执行 CI 中的 Chromium 流程和命令行线上 GET 检查，未进行新的线上人工登录会话；后续如果要验收真实账号用户流程，按课程组指南使用授权的演示账号。
+
+### 2026-12-19｜核对线上演示数据
+
+- **阶段**：实施核查、测试与评审、交付。
+- **目标与交互**：黄奇先要求将旧 inventory 库迁入线上 `coordination` 并保留源库，随后将范围收窄为只确保演示所需数据进入线上库。
+- **AI 贡献与产出**：检查 `reliefmatch` 的 V1 至 V3 版本迁移和 `SchemaInitializer`。V2 包含 `shelter-01`、`supplier-01`、区域距离、示例库存批次和示例需求；V3 增加 `shelter-02`。应用启动时会按版本执行迁移，并幂等创建四个演示账号。部署文档说明 inventory 数据库与 `coordination` 分离。
+- **团队决定及原因**：按黄奇收窄后的范围，只保留业务演示数据需求，不导入旧 inventory 的完整历史，不清理线上既有演练记录。当前已部署代码包含这些种子迁移，因此本次没有额外写入线上数据库。
+- **审查与验证**：此前线上切换记录显示提交 `d97bf72` 的发布运行 [50328799484](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50328799484) 成功，应用 readiness 为 HTTP 200；随后包含证据更新的主分支运行 `50331206196` 也成功。依据应用启动迁移与成功 readiness 判断演示种子已由线上应用初始化。此次未直接查询线上表行数，因此精确当前计数仍未核验；未执行重复导入，也未运行测试。
+- **证据与提交**：种子定义见 `reliefmatch/src/main/resources/db/migration/V2__seed_demo_data.sql`、`V3__seed_second_shelter.sql` 和 `reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java`；部署边界与线上 readiness 证据见 `deploy/demo/README.md` 和 `docs/ai4se/evidence/2026-12-18-online-cutover-success.md`。本次记录基于工作区 `ecd034f`，AI4SE 更新尚未提交。
+- **待办**：若需要逐表数量证明，可由有主机数据库读取权限的运维人员对线上 `coordination` 执行只读计数核对。旧 inventory 库仍保持独立。
