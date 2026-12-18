@@ -364,3 +364,10 @@
 - **检查与产出**　Codex 在原数据库进程的文件描述符中确认了继承的运行锁。已在启动 PostgreSQL 和 WildFly 时关闭父进程的锁描述符，检查进程身份，为应用、连接和发布接收器建立专用 tmux 监护会话，并配置用户 Bash 启动检查。`scripts/check-coordination.sql` 按有效分配核对批次消耗和需求分配量。
 - **验证与决定**　关闭接收器会话后 7 秒自动恢复。停止项目的全部会话、Java 服务和数据库后，用户 Bash 启动触发恢复，7 秒后公网就绪。3 条需求、3 个批次、2 笔交付和 6 条通知均保留，库存、需求差异各为零。关闭和重启仅限项目服务。平台休眠后仍依赖环境唤醒及启动钩子执行。团队评审待完成。
 - **证据**　`deploy/demo/*.sh`、`scripts/check-coordination.sql`、`scripts/integration.sh`，提交和验证记录见联调证据索引。
+
+### 2026-12-18｜联调证据索引
+
+- **阶段与目标**　测试与评审、交付。用户要求采用独立分支交给团队评审，暂缓课程报告。Codex 汇总运行证据并核对账号和部署说明。
+- **实施与提交**　[双 WAR、CI 与浏览器测试 `e8de491`](docs/ai4se/commits/e8de491.patch)、[登录后渲染与业务日期 `1cbcc69`](docs/ai4se/commits/1cbcc69.patch)、[用户态服务恢复与对账 `3477017`](docs/ai4se/commits/3477017.patch)。快照省略作者信息，移除的界面人名做了脱敏。
+- **验证**　[CI 50232030128](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50232030128) 验证及制品检查通过。手动校验并安装该 PR 制品，在真实 WildFly 上模拟激活后校验失败，两个 WAR 均恢复到原校验值。公网 Swagger、重启和对账结果见[联调验证](docs/ai4se/evidence/integrated-demo.md)。
+- **决定与待办**　[PR #4](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/4) 交由团队评审，合并后核对首次成对自动发布。应用环境休眠时由实验平台唤醒。成员时间、个人资料和课程报告待团队安排。

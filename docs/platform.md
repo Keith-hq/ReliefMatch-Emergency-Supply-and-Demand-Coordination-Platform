@@ -1,19 +1,19 @@
 # 平台与物资接口设计
 
-浏览器通过同源 HTTP 调用 `/api`。WildFly 运行一个 Jakarta EE 应用，JAX-RS 负责请求与响应，CDI 服务校验角色和组织归属，JPA 在 JTA 事务内读写 PostgreSQL。ActiveMQ Artemis 随 WildFly 启动，持久队列供分配事件的发送方和通知消费者接入。
+双语工作台使用 `/reliefmatch/api`，业务接口和独立库存接口由同一 WildFly 提供。两套服务分别认证，业务数据独立。下文的四账号、分页和库存规则适用于 `/api`。业务流程见[业务接口契约](../reliefmatch/openapi.yaml)。
 
 ```mermaid
 flowchart LR
-    Browser -->|JSON + JSESSIONID| API[JAX-RS]
-    API --> Service[CDI services]
-    Service -->|JPA / JTA| DB[(PostgreSQL)]
-    Sender[Outbox sender] -.->|read committed events| DB
-    Sender -.-> Queue[Artemis AllocationEvents]
-    Queue -.-> Consumer[Notification consumer]
-    Consumer -.-> DB
+    Browser[双语工作台] -->|Bearer| Business[业务 API]
+    Business -->|JDBC 事务| Coordination[(coordination)]
+    Coordination --> Outbox[Outbox 轮询]
+    Outbox --> Queue[Artemis ReliefMatchEvents]
+    Queue --> Consumer[通知消费者]
+    Consumer --> Coordination
+    Client[库存接口客户端] -->|JSESSIONID| Inventory[库存 API]
+    Inventory -->|JPA / JTA| Stock[(reliefmatch)]
+    Inventory -->|健康检查| Probe[Artemis AllocationEvents]
 ```
-
-虚线标出由分配与通知模块接入的路径。数据库和消息日志分别使用独立卷。健康检查只读库存表并解析队列绑定，消息的实际收发另行验证。
 
 ## 接口协作
 

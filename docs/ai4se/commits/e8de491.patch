@@ -1,0 +1,716 @@
+commit e8de4914072317a135825a56b6735be8a8b83bfcc9710e8ffac0b6176fc99c4b
+subject Integrate both WARs, browser workflows and verified paired releases
+---
+ .dockerignore                                      |   3 +
+ .github/workflows/verify.yml                       |  18 ++--
+ .gitignore                                         |   1 +
+ AI4SE.md                                           |   8 ++
+ Dockerfile                                         |  11 ++-
+ compose.yaml                                       |  23 ++++-
+ deploy/business.cli                                |   5 +
+ deploy/business.sql                                |   4 +
+ deploy/demo/delivery.py                            |  93 ++++++++++++------
+ deploy/demo/test_delivery.py                       |  46 ++++++++-
+ reliefmatch/openapi.yaml                           |   4 +-
+ reliefmatch/pom.xml                                |   5 +-
+ .../reliefmatch/persistence/SchemaInitializer.java |   9 +-
+ .../webapp/WEB-INF/jboss-deployment-structure.xml  |   8 ++
+ scripts/browser/flow.cjs                           | 107 +++++++++++++++++++++
+ scripts/browser/package-lock.json                  |  25 +++++
+ scripts/browser/package.json                       |   1 +
+ scripts/integration.sh                             |  32 +++++-
+ scripts/setup.sh                                   |   8 +-
+ src/main/webapp/app.css                            |   4 +
+ src/main/webapp/app.js                             |  67 ++++++++-----
+ src/main/webapp/i18n.js                            |  13 ++-
+ src/main/webapp/index.html                         |   3 -
+ 23 files changed, 414 insertions(+), 84 deletions(-)
+
+diff --git a/.dockerignore b/.dockerignore
+index 1bc4683..e130f79 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -4,0 +5,3 @@
++!reliefmatch/pom.xml
++!reliefmatch/openapi.yaml
++!reliefmatch/src/
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+index 5d1f628..a5242e0 100644
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -22 +22,6 @@ jobs:
+-      - name: Build, run unit tests and exercise the Compose stack
++      - name: Prepare Java 21 and Chromium tests
++        run: |
++          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
++          npm ci --prefix scripts/browser --ignore-scripts --no-audit --no-fund
++          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
++      - name: Build, test both applications and exercise the browser
+@@ -25,0 +31 @@ jobs:
++          CHECK_BROWSER: 'true'
+@@ -29 +35 @@ jobs:
+-          path: target/ROOT.war
++          path: target/reliefmatch-release.zip
+@@ -45 +51 @@ jobs:
+-          name: ROOT.war
++          name: reliefmatch-release.zip
+@@ -50,2 +56,2 @@ jobs:
+-          unzip -tq release/ROOT.war
+-          sha256sum release/ROOT.war
++          unzip -tq release/reliefmatch-release.zip
++          sha256sum release/reliefmatch-release.zip
+@@ -66 +72 @@ jobs:
+-          { printf '%s\n' "$GITHUB_RUN_ID"; cat release/ROOT.war; } |
++          { printf '%s\n' "$GITHUB_RUN_ID"; cat release/reliefmatch-release.zip; } |
+diff --git a/.gitignore b/.gitignore
+index 2f7cff0..fad8ee1 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -7,0 +8 @@ __pycache__/
++node_modules/
+diff --git a/AI4SE.md b/AI4SE.md
+index 5c7ea65..265ba24 100644
+--- a/AI4SE.md
++++ b/AI4SE.md
+@@ -345,0 +346,8 @@
++
++### 2026-12-18｜双语控制台、业务服务与演示环境联调
++
++- **阶段与目标**　实施、测试与评审、交付。恢复演示访问和主分支发布，确保双语页面在同一地址调用真实业务接口。
++- **用户指导**　先询问项目进度，再要求解决已发现的问题。用户指定应用运行在实验室环境，云服务器负责入口，授权通过一个独立分支发起评审，并暂缓报告及成员资料整理。
++- **工具与产出**　Codex 检查了启动过程、进程锁、数据库目录、反向连接、GitHub Actions 和前端调用。采用同一 WildFly 的两个独立 WAR 和隔离数据库。根 Compose、浏览器业务测试与交付接收端共用这组应用，保留原有库存接口。
++- **验证与决定**　发现运行环境重建后应用、接收器和连接会话均已退出。备份后恢复服务，主分支 [50129879240](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50129879240) 重跑成功。远端 25 项平台单元测试、12 项业务单元测试，以及 6 项发布测试、3 项双语测试通过。两个 WAR 已在演示环境通过就绪检查。团队评审待完成。
++- **证据**　`deploy/business.cli`、`scripts/integration.sh`、`scripts/browser/flow.cjs`、`deploy/demo/test_delivery.py`。浏览器演练、CI 结果及提交快照待补充。
+diff --git a/Dockerfile b/Dockerfile
+index d42e281..94fb1a9 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -8,0 +9,7 @@ RUN --mount=type=cache,target=/root/.m2/repository \
++WORKDIR /build/reliefmatch
++COPY reliefmatch/pom.xml reliefmatch/openapi.yaml ./
++COPY reliefmatch/src/ src/
++RUN --mount=type=cache,target=/root/.m2/repository \
++    --mount=type=secret,id=maven_settings,target=/root/.m2/settings.xml \
++    mvn -B -ntp verify
++
+@@ -11 +18 @@ COPY --from=build /build/target/driver/*.jar /tmp/postgresql.jar
+-COPY deploy/wildfly.cli /tmp/wildfly.cli
++COPY deploy/wildfly.cli deploy/business.cli /tmp/
+@@ -12,0 +20 @@ RUN $JBOSS_HOME/bin/jboss-cli.sh --file=/tmp/wildfly.cli && \
++    $JBOSS_HOME/bin/jboss-cli.sh --file=/tmp/business.cli && \
+@@ -15,0 +24 @@ COPY --from=build --chown=jboss:root /build/target/ROOT.war $JBOSS_HOME/standalo
++COPY --from=build --chown=jboss:root /build/reliefmatch/target/reliefmatch.war $JBOSS_HOME/standalone/deployments/
+diff --git a/compose.yaml b/compose.yaml
+index ddc807e..0727a32 100644
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -20,0 +21,15 @@ services:
++  business-db:
++    image: postgres:16-alpine
++    environment:
++      POSTGRES_DB: coordination
++      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.sh}
++      BUSINESS_DB_PASSWORD: ${BUSINESS_DB_PASSWORD:?Run scripts/setup.sh}
++      TZ: Asia/Shanghai
++    volumes:
++      - coordination:/var/lib/postgresql/data
++      - ./deploy/business.sql:/docker-entrypoint-initdb.d/01-business.sql:ro
++    healthcheck:
++      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "coordination"]
++      interval: 3s
++      timeout: 3s
++      retries: 30
+@@ -23,0 +39,2 @@ services:
++      business-db:
++        condition: service_healthy
+@@ -27,0 +45,3 @@ services:
++      BUSINESS_DB_PASSWORD: ${BUSINESS_DB_PASSWORD:?Run scripts/setup.sh}
++      DEMO_PASSWORD: ${DEMO_PASSWORD:?Run scripts/setup.sh}
++      BUSINESS_DATE: ${BUSINESS_DATE:-}
+@@ -34 +54 @@ services:
+-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
++      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health && curl -fsS http://127.0.0.1:8080/reliefmatch/api/health/ready"]
+@@ -41,0 +62 @@ volumes:
++  coordination:
+diff --git a/deploy/business.cli b/deploy/business.cli
+new file mode 100644
+index 0000000..2c56661
+--- /dev/null
++++ b/deploy/business.cli
+@@ -0,0 +1,5 @@
++embed-server --server-config=standalone-full.xml --std-out=echo
++/subsystem=datasources/data-source=CoordinationDS:add(jndi-name=java:jboss/datasources/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://business-db:5432/coordination",user-name=coordination,password="${env.BUSINESS_DB_PASSWORD}",jta=false,max-pool-size=8,validate-on-match=true,check-valid-connection-sql="SELECT 1")
++/subsystem=datasources/data-source=CoordinationJpaDS:add(jndi-name=java:jboss/datasources/ReliefMatchJpaDS,driver-name=postgresql,connection-url="jdbc:postgresql://business-db:5432/coordination",user-name=coordination,password="${env.BUSINESS_DB_PASSWORD}",jta=true,max-pool-size=8,validate-on-match=true,check-valid-connection-sql="SELECT 1")
++/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents:add(entries=["java:/jms/queue/ReliefMatchEvents"],durable=true)
++stop-embedded-server
+diff --git a/deploy/business.sql b/deploy/business.sql
+new file mode 100644
+index 0000000..8990c5b
+--- /dev/null
++++ b/deploy/business.sql
+@@ -0,0 +1,4 @@
++\set ON_ERROR_STOP on
++\getenv password BUSINESS_DB_PASSWORD
++CREATE ROLE coordination LOGIN PASSWORD :'password';
++ALTER DATABASE coordination OWNER TO coordination;
+diff --git a/deploy/demo/delivery.py b/deploy/demo/delivery.py
+index b90099a..d2d58c2 100644
+--- a/deploy/demo/delivery.py
++++ b/deploy/demo/delivery.py
+@@ -1 +1 @@
+-"""Receive the verified WAR over a dedicated, loopback-only SSH forward."""
++"""Receive the verified release over a dedicated, loopback-only SSH forward."""
+@@ -2,0 +3 @@ import hashlib
++import io
+@@ -7 +7,0 @@ import re
+-import shutil
+@@ -12,0 +13 @@ import time
++import zipfile
+@@ -20 +21,3 @@ DEPLOYMENTS = Path('wildfly/standalone/deployments')
+-CURRENT = Path('current.war')
++CURRENT = Path('current.zip')
++ARTIFACT = 'reliefmatch-release.zip'
++APPLICATIONS = ('ROOT.war', 'reliefmatch.war')
+@@ -30,2 +33,2 @@ def github(path):
+-def verify(run_id, war):
+-    if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not 0 < len(war) <= MAX_SIZE:
++def verify(run_id, package):
++    if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not 0 < len(package) <= MAX_SIZE:
+@@ -42 +45 @@ def verify(run_id, war):
+-    digest = hashlib.sha256(war).hexdigest()
++    digest = hashlib.sha256(package).hexdigest()
+@@ -44 +47 @@ def verify(run_id, war):
+-    if not any(a['name'] == 'ROOT.war' and not a['expired'] and a['size_in_bytes'] == len(war)
++    if not any(a['name'] == ARTIFACT and not a['expired'] and a['size_in_bytes'] == len(package)
+@@ -51,0 +55,13 @@ def verify(run_id, war):
++def unpack(package):
++    with zipfile.ZipFile(io.BytesIO(package)) as archive:
++        if sorted(archive.namelist()) != sorted(APPLICATIONS):
++            raise ValueError('expected exactly two application archives')
++        if sum(member.file_size for member in archive.infolist()) > MAX_SIZE:
++            raise ValueError('release too large')
++        apps = {name: archive.read(name) for name in APPLICATIONS}
++        for data in apps.values():
++            if not zipfile.is_zipfile(io.BytesIO(data)):
++                raise ValueError('invalid WAR')
++        return apps
++
++
+@@ -55,3 +71,6 @@ def healthy():
+-        with client.open('http://127.0.0.1:28763/api/health', timeout=3) as response:
+-            return json.load(response)['status'] == 'UP'
+-    except (OSError, ValueError, KeyError):
++        for path in ('/api/health', '/reliefmatch/api/health/ready'):
++            with client.open('http://127.0.0.1:28763' + path, timeout=3) as response:
++                if json.load(response)['status'] != 'UP':
++                    return False
++        return True
++    except (OSError, ValueError, KeyError, TypeError):
+@@ -60,0 +80,7 @@ def healthy():
++def deployed_at(name):
++    try:
++        return (DEPLOYMENTS / (name + '.deployed')).stat().st_mtime_ns
++    except FileNotFoundError:
++        return None
++
++
+@@ -62,2 +88,3 @@ def activate(release):
+-    marker = DEPLOYMENTS / 'ROOT.war.deployed'
+-    old_time = marker.stat().st_mtime_ns if marker.exists() else None
++    apps = unpack(release.read_bytes())
++    markers = {name: deployed_at(name) for name in apps}
++    # Keep incomplete archives outside the scanner's view.
+@@ -65,4 +92,6 @@ def activate(release):
+-        staged = Path(temp) / 'candidate.tmp'
+-        shutil.copyfile(release, staged)
+-        staged.replace(DEPLOYMENTS / 'ROOT.war')
+-    (DEPLOYMENTS / 'ROOT.war.dodeploy').touch()
++        for name, data in apps.items():
++            (Path(temp) / (name + '.tmp')).write_bytes(data)
++        for name in apps:
++            (Path(temp) / (name + '.tmp')).replace(DEPLOYMENTS / name)
++        for name in apps:
++            (DEPLOYMENTS / (name + '.dodeploy')).touch()
+@@ -72,5 +101,2 @@ def activate(release):
+-        try:
+-            if marker.stat().st_mtime_ns != old_time and healthy():
+-                return
+-        except FileNotFoundError:
+-            pass
++        if all(deployed_at(name) not in (None, old) for name, old in markers.items()) and healthy():
++            return
+@@ -80 +106,4 @@ def activate(release):
+-def install(digest, war):
++def install(digest, package):
++    if hashlib.sha256(package).hexdigest() != digest:
++        raise ValueError('release checksum mismatch')
++    unpack(package)
+@@ -82 +111,2 @@ def install(digest, war):
+-    if previous.parent != RELEASES.resolve() or not healthy():
++    if (previous.parent != RELEASES.resolve() or previous.stem != hashlib.sha256(previous.read_bytes()).hexdigest()
++            or not healthy()):
+@@ -84,2 +114,3 @@ def install(digest, war):
+-    release = RELEASES / (digest + '.war')
+-    if release.resolve() == previous and hashlib.sha256(previous.read_bytes()).hexdigest() == digest:
++    unpack(previous.read_bytes())
++    release = RELEASES / (digest + '.zip')
++    if release.resolve() == previous:
+@@ -87 +118 @@ def install(digest, war):
+-    # Keep the last known good pointer until both WildFly and the database respond.
++    # Advance the pointer only after both deployments and databases respond.
+@@ -90 +121 @@ def install(digest, war):
+-        staged.write_bytes(war)
++        staged.write_bytes(package)
+@@ -100 +131 @@ def install(digest, war):
+-    for old in RELEASES.glob('*.war'):
++    for old in RELEASES.glob('*.zip'):
+@@ -111,3 +142,3 @@ class Receiver(socketserver.StreamRequestHandler):
+-            war = self.rfile.read(MAX_SIZE + 1)
+-            digest = verify(run_id, war)
+-            install(digest, war)
++            package = self.rfile.read(MAX_SIZE + 1)
++            digest = verify(run_id, package)
++            install(digest, package)
+diff --git a/deploy/demo/test_delivery.py b/deploy/demo/test_delivery.py
+index 98ce85f..1e82db2 100644
+--- a/deploy/demo/test_delivery.py
++++ b/deploy/demo/test_delivery.py
+@@ -1,0 +2 @@ import hashlib
++import io
+@@ -2,0 +4 @@ import os
++import zipfile
+@@ -10,0 +13,11 @@ import delivery
++def bundle(text, names=delivery.APPLICATIONS):
++    war = io.BytesIO()
++    with zipfile.ZipFile(war, 'w') as archive:
++        archive.writestr('index.html', text)
++    result = io.BytesIO()
++    with zipfile.ZipFile(result, 'w') as archive:
++        for name in names:
++            archive.writestr(name, war.getvalue())
++    return result.getvalue()
++
++
+@@ -12 +25 @@ class DeliveryTest(unittest.TestCase):
+-    package = b'candidate'
++    package = bundle('candidate')
+@@ -19 +32 @@ class DeliveryTest(unittest.TestCase):
+-        self.artifact = dict(name='ROOT.war', expired=False, size_in_bytes=len(self.package),
++        self.artifact = dict(name=delivery.ARTIFACT, expired=False, size_in_bytes=len(self.package),
+@@ -53,2 +66,3 @@ class DeliveryTest(unittest.TestCase):
+-        previous = delivery.RELEASES / ('a' * 64 + '.war')
+-        previous.write_bytes(b'previous')
++        original = bundle('original')
++        previous = delivery.RELEASES / (hashlib.sha256(original).hexdigest() + '.zip')
++        previous.write_bytes(original)
+@@ -60 +74 @@ class DeliveryTest(unittest.TestCase):
+-        self.assertEqual(delivery.CURRENT.read_bytes(), b'previous')
++        self.assertEqual(delivery.CURRENT.read_bytes(), original)
+@@ -66,0 +81,22 @@ class DeliveryTest(unittest.TestCase):
++
++    def test_reject_incomplete_extra_or_oversized_release(self):
++        for names in [('ROOT.war',), ('ROOT.war', '../reliefmatch.war'), (*delivery.APPLICATIONS, 'other')]:
++            with self.subTest(names=names), self.assertRaises(ValueError):
++                delivery.unpack(bundle('bad', names))
++        with patch.object(delivery, 'MAX_SIZE', 10), self.assertRaises(ValueError):
++            delivery.unpack(self.package)
++
++    @patch.object(delivery, 'healthy', return_value=True)
++    @patch.object(delivery.time, 'sleep')
++    def test_each_war_needs_a_new_marker(self, sleep, health):
++        with tempfile.TemporaryDirectory() as path, patch.object(delivery, 'DEPLOYMENTS', Path(path)):
++            release = Path(path) / 'preview.zip'
++            release.write_bytes(self.package)
++            def complete_one(_):
++                (Path(path) / (delivery.APPLICATIONS[sleep.call_count - 1] + '.deployed')).touch()
++            sleep.side_effect = complete_one
++            delivery.activate(release)
++            self.assertEqual(sleep.call_count, 2)
++            health.assert_called_once()
++            for name, data in delivery.unpack(self.package).items():
++                self.assertEqual((Path(path) / name).read_bytes(), data)
+diff --git a/reliefmatch/openapi.yaml b/reliefmatch/openapi.yaml
+index f43b47c..4f73082 100644
+--- a/reliefmatch/openapi.yaml
++++ b/reliefmatch/openapi.yaml
+@@ -11,2 +11,2 @@ servers:
+-  - url: http://localhost:8080/reliefmatch
+-    description: Local Docker Compose server
++  - url: /reliefmatch
++    description: Same-origin coordination service
+diff --git a/reliefmatch/pom.xml b/reliefmatch/pom.xml
+index 836bb06..172b933 100644
+--- a/reliefmatch/pom.xml
++++ b/reliefmatch/pom.xml
+@@ -60 +60,4 @@
+-        <configuration><failOnMissingWebXml>false</failOnMissingWebXml></configuration>
++        <configuration>
++          <failOnMissingWebXml>false</failOnMissingWebXml>
++          <webResources><resource><directory>${project.basedir}</directory><includes><include>openapi.yaml</include></includes></resource></webResources>
++        </configuration>
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java b/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
+index 60a7acf..46ccb4a 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
+@@ -56 +56,8 @@ public class SchemaInitializer {
+-                insert.setString(1,users[i]); insert.setString(2,users[i]); insert.setString(3,Passwords.hash(password)); insert.setString(4,roles[i]); insert.setString(5,organizations[i]); insert.addBatch();
++                String secret = System.getenv().getOrDefault(roles[i] + "_DEMO_PASSWORD", password);
++                if (secret.isBlank()) throw new IllegalStateException("Empty demo password");
++                insert.setString(1, users[i]);
++                insert.setString(2, users[i]);
++                insert.setString(3, Passwords.hash(secret));
++                insert.setString(4, roles[i]);
++                insert.setString(5, organizations[i]);
++                insert.addBatch();
+diff --git a/reliefmatch/src/main/webapp/WEB-INF/jboss-deployment-structure.xml b/reliefmatch/src/main/webapp/WEB-INF/jboss-deployment-structure.xml
+new file mode 100644
+index 0000000..c55a6f4
+--- /dev/null
++++ b/reliefmatch/src/main/webapp/WEB-INF/jboss-deployment-structure.xml
+@@ -0,0 +1,8 @@
++<jboss-deployment-structure xmlns="urn:jboss:deployment-structure:1.3">
++  <!-- ROOT owns the server-wide /openapi endpoint. This WAR ships its own contract. -->
++  <deployment>
++    <exclude-subsystems>
++      <subsystem name="microprofile-openapi-smallrye"/>
++    </exclude-subsystems>
++  </deployment>
++</jboss-deployment-structure>
+diff --git a/scripts/browser/flow.cjs b/scripts/browser/flow.cjs
+new file mode 100644
+index 0000000..6c5e64e
+--- /dev/null
++++ b/scripts/browser/flow.cjs
+@@ -0,0 +1,107 @@
++// Run against a fresh classroom database. The scenario leaves one finished delivery.
++const assert = require('node:assert/strict');
++const {chromium} = require('playwright-core');
++const origin = new URL(process.argv[2]);
++if (origin.protocol !== 'https:' && origin.hostname !== '127.0.0.1') throw Error('Use HTTPS or loopback');
++
++async function run() {
++  const browser = await chromium.launch({executablePath: process.env.CHROME_PATH});
++  try {
++    const page = await browser.newPage({viewport:{width:1440,height:960}});
++    const errors = [];
++    page.on('pageerror', error => errors.push(error.message));
++    page.setDefaultTimeout(15000);
++    const nav = name => page.click(`[data-page="${name}"]`);
++    const action = name => page.click(`[data-action="${name}"]`);
++    async function request(method, path, click, status=200) {
++      const [response] = await Promise.all([
++        page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === '/reliefmatch/api/' + path),
++        click()
++      ]);
++      assert.equal(response.status(), status, path);
++      if (status !== 204) return response.json();
++    }
++    async function login(role) {
++      const secret = process.env[role.toUpperCase() + '_DEMO_PASSWORD'] || process.env.DEMO_PASSWORD;
++      if (!secret) throw Error('Missing demo credentials');
++      await page.click(`[data-demo-user="${role}-demo"]`);
++      await page.fill('#password', secret);
++      await request('GET','notifications', () => page.click('#login-button'));
++      await page.locator('#workspace').waitFor();
++    }
++    async function logout() {
++      await page.click('#user-menu');
++      await request('POST','auth/logout', () => action('logout'), 204);
++      await page.locator('#login-screen').waitFor();
++    }
++    async function register(kind) {
++      await action('new-' + kind);
++      await page.selectOption('#modal-category','BLANKET');
++      await page.fill('#modal-quantity','6');
++      if (kind === 'supply') {
++        await page.selectOption('#modal-region','R2');
++        await page.fill('#modal-expiryDate','2035-05-12');
++      }
++      const entry = await request('POST', kind === 'supply' ? 'supplies' : 'demands',
++        () => page.click('#modal-form [type="submit"]'), 201);
++      await page.locator(`.data-table [data-${kind}-id="${entry.id}"]`).waitFor();
++      return entry.id;
++    }
++    await page.goto(origin.href);
++    await login('shelter');
++    const demand = await register('demand');
++    await logout();
++    await login('supplier');
++    const batch = await register('supply');
++    await page.locator('[data-filter]').check();
++    await page.fill('#inventory-search',batch);
++    assert.equal(await page.locator('.data-table tbody tr:visible').count(),1);
++    await logout();
++    await login('coord');
++    await nav('inventory');
++    assert.equal(await page.locator('[data-action="new-supply"]').count(),0);
++    await nav('settings');
++    await page.check('[data-language="zh"]');
++    await page.reload();
++    await page.locator('[data-page="recommendations"]').waitFor();
++    assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN');
++    await nav('settings');
++    await page.check('[data-language="en"]');
++    await nav('recommendations');
++    const match = page.locator(`[data-demand-id="${demand}"][data-supply-id="${batch}"]`);
++    await match.waitFor();
++    await page.check('[name="weight-mode"][value="urgency"]');
++    assert.match(await match.innerText(), /urgency-first/i);
++    const allocation = await request('POST','allocations', () => match.click(),201);
++    assert.equal(allocation.quantity,6);
++    const select = `[data-status-for="${allocation.id}"]`;
++    for (const status of ['IN_TRANSIT','DELIVERED']) {
++      await page.locator(`${select} option[value="${status}"]`).waitFor({state:'attached'});
++      await page.selectOption(select,status);
++      const updated = await request('PATCH',`allocations/${allocation.id}/status`,
++        () => page.click(`[data-update-allocation="${allocation.id}"]`));
++      assert.equal(updated.status,status);
++    }
++    await page.locator(select).waitFor({state:'detached'});
++    await logout();
++    await login('shelter');
++    await nav('allocations');
++    const row = page.locator('tr').filter({has:page.locator(`[data-allocation-id="${allocation.id}"]`)});
++    assert.match(await row.innerText(), /delivered/i);
++    const notice = page.locator('.notice-card.unread').filter({hasText:/Blankets.*6 pieces/i}).first();
++    for (let attempt=0; attempt<18; attempt++) {
++      await request('GET','notifications', () => page.click('#notification-button'));
++      if (await notice.isVisible()) break;
++      await page.waitForTimeout(1200);
++    }
++    const read = notice.locator('[data-read-notice]');
++    const id = await read.getAttribute('data-read-notice');
++    const marked = await request('PATCH',`notifications/${id}/read`, () => read.click());
++    assert.ok(marked.readAt);
++    await page.locator(`[data-read-notice="${id}"]`).waitFor({state:'detached'});
++    await logout();
++    assert.deepEqual(errors, []);
++    console.log('PASS browser sessions, bilingual UI, demand, batch, profiles, allocation, delivery and notification');
++  } finally { await browser.close(); }
++}
++run().catch(error => { console.error(error.message); process.exitCode=1; });
+diff --git a/scripts/browser/package-lock.json b/scripts/browser/package-lock.json
+new file mode 100644
+index 0000000..45ba402
+--- /dev/null
++++ b/scripts/browser/package-lock.json
+@@ -0,0 +1,25 @@
++{
++  "name": "reliefmatch-checks",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "reliefmatch-checks",
++      "dependencies": {
++        "playwright-core": "1.56.1"
++      }
++    },
++    "node_modules/playwright-core": {
++      "version": "1.56.1",
++      "resolved": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz",
++      "integrity": "sha512-hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==",
++      "license": "Apache-2.0",
++      "bin": {
++        "playwright-core": "cli.js"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    }
++  }
++}
+diff --git a/scripts/browser/package.json b/scripts/browser/package.json
+new file mode 100644
+index 0000000..d6d7fd1
+--- /dev/null
++++ b/scripts/browser/package.json
+@@ -0,0 +1 @@
++{"name":"reliefmatch-checks","private":true,"dependencies":{"playwright-core":"1.56.1"}}
+diff --git a/scripts/integration.sh b/scripts/integration.sh
+index 2a1e73b..e319fd3 100755
+--- a/scripts/integration.sh
++++ b/scripts/integration.sh
+@@ -7 +7,3 @@ export COMPOSE_PROJECT_NAME
+-export APP_PORT=0
++export APP_PORT=0 BUSINESS_DATE=2026-12-14
++# Use only test credentials. The business end-to-end test creates real allocations.
++export DEMO_PASSWORD="$(openssl rand -hex 18)"
+@@ -10 +12 @@ cleanup() {
+-        docker compose logs --tail=100 app db || true
++        docker compose logs --tail=100 app db business-db || true
+@@ -23,0 +26,18 @@ docker compose exec -T app bash -s < scripts/jms-smoke.sh
++address=$(docker compose port app 8080)
++origin="http://127.0.0.1:${address##*:}"
++curl -fsS "$origin/reliefmatch/openapi.yaml" | grep '^openapi: 3.0.3'
++(
++    cd reliefmatch
++    mvn -B -ntp -Pintegration-tests -Dreliefmatch.baseUrl="$origin" clean verify
++    python3 - <<'PYTEST'
++from pathlib import Path
++import xml.etree.ElementTree as ET
++reports = [ET.parse(p).getroot() for p in Path('target/failsafe-reports').glob('TEST-*.xml')]
++if not reports or any(int(r.attrib['skipped']) or not int(r.attrib['tests']) for r in reports):
++    raise SystemExit('Missing or skipped business integration tests')
++print('PASS', sum(int(r.attrib['tests']) for r in reports), 'business integration tests')
++PYTEST
++)
++if [[ ${CHECK_BROWSER:-} == true ]]; then
++    node scripts/browser/flow.cjs "$origin"
++fi
+@@ -25,0 +46,3 @@ run_http_checks --after-restart
++docker compose exec -T business-db psql -XqAt -U postgres -d coordination \
++    -c "SELECT count(*) FROM allocation WHERE status='DELIVERED'" | grep -Ex '[1-9][0-9]*'
++echo 'PASS delivered allocations survived container recreation'
+@@ -30 +53,4 @@ if [[ ${EXPORT_WAR:-} == true ]]; then
+-    docker compose cp app:/opt/jboss/wildfly/standalone/deployments/ROOT.war target/ROOT.war
++    for war in ROOT.war reliefmatch.war; do
++        docker compose cp "app:/opt/jboss/wildfly/standalone/deployments/$war" "target/$war"
++    done
++    (cd target && python3 -m zipfile -c reliefmatch-release.zip ROOT.war reliefmatch.war)
+diff --git a/scripts/setup.sh b/scripts/setup.sh
+index 536ae8a..fdab084 100755
+--- a/scripts/setup.sh
++++ b/scripts/setup.sh
+@@ -5,0 +6,6 @@ if [ -e .env ]; then
++    for name in BUSINESS_DB_PASSWORD DEMO_PASSWORD; do
++        if ! grep -q "^$name=" .env; then
++            value=$(openssl rand -hex 18)
++            printf '\n%s=%s\n' "$name" "$value" >> .env
++        fi
++    done
+@@ -11 +17 @@ trap 'rm -f "$file"' EXIT
+-for name in POSTGRES_PASSWORD DB_PASSWORD PROVIDER_PASSWORD PARTNER_PASSWORD COORDINATOR_PASSWORD SITE_PASSWORD; do
++for name in POSTGRES_PASSWORD DB_PASSWORD PROVIDER_PASSWORD PARTNER_PASSWORD COORDINATOR_PASSWORD SITE_PASSWORD BUSINESS_DB_PASSWORD DEMO_PASSWORD; do
+diff --git a/src/main/webapp/app.css b/src/main/webapp/app.css
+index bc3e069..93ef707 100644
+--- a/src/main/webapp/app.css
++++ b/src/main/webapp/app.css
+@@ -76,0 +77,4 @@
++.table-toolbar .select-input.compact{width:auto;max-width:48%;margin-left:auto}
++.item-name,.data-table small,.match-header>div,.modal-eyebrow,.match-header h2{overflow-wrap:anywhere;min-width:0}
++.table-scroll{overflow-x:auto}
++.table-scroll .data-table td:first-child{min-width:170px;max-width:320px;white-space:normal}
+diff --git a/src/main/webapp/app.js b/src/main/webapp/app.js
+index c64a3e3..87f2065 100644
+--- a/src/main/webapp/app.js
++++ b/src/main/webapp/app.js
+@@ -4,2 +4,3 @@
+-  const localToday = new Date();
+-  const today = `${localToday.getFullYear()}-${String(localToday.getMonth()+1).padStart(2,'0')}-${String(localToday.getDate()).padStart(2,'0')}`;
++  const shanghaiDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'});
++  const today = () => shanghaiDate.format(new Date());
++  const available = batch => batch.remainingQuantity > 0 && batch.expiryDate >= today();
+@@ -35 +36 @@
+-  const userName = () => state.user.role === 'COORDINATOR' ? t('coordinatorName') : state.user.username;
++  const userName = () => state.user.username;
+@@ -128,0 +130,2 @@
++    closeModal();
++    state.page = 'overview';
+@@ -159 +162 @@
+-  const mapNotice = row => ({...row, unread:!row.readAt, type:row.status === 'DELIVERED' ? 'success' : row.status === 'CANCELLED' ? 'critical' : 'info', title:row.status === 'DELIVERED' ? 'noticeDelivered' : row.status === 'CANCELLED' ? 'noticeCancelled' : row.status === 'IN_TRANSIT' ? 'noticeInTransit' : 'noticeAllocation', body:'noticeStatusBody', params:{category:categoryName(row.category),quantity:quantity(row.quantity,unitByCategory[row.category]),status:statusLabel(row.status)}, time:row.occurredAt});
++  const mapNotice = row => ({...row, unread:!row.readAt, type:row.status === 'DELIVERED' ? 'success' : row.status === 'CANCELLED' ? 'critical' : 'info', title:row.status === 'DELIVERED' ? 'noticeDelivered' : row.status === 'CANCELLED' ? 'noticeCancelled' : row.status === 'IN_TRANSIT' ? 'noticeInTransit' : 'noticeAllocation', body:'noticeStatusBody', time:row.occurredAt});
+@@ -186 +189,3 @@
+-  function renderNav() { const nav = $('#main-nav'); nav.innerHTML = (navByRole[state.user.role] || navByRole.COORDINATOR).map(([page,label,ico]) => `<button class="nav-item ${state.page === page ? 'active' : ''}" data-page="${page}"${state.page === page ? ' aria-current="page"' : ''}>${icon(ico)}<span class="nav-label">${h(label)}</span>${page === 'notifications' && unreadCount() ? `<span class="nav-count">${number(unreadCount())}</span>` : ''}</button>`).join(''); $$('.nav-item', nav).forEach(button => button.addEventListener('click', () => { state.page = button.dataset.page; setNavOpen(false); renderNav(); renderPage(); $('#page-heading').focus({preventScroll:true}); if (state.page === 'recommendations') refreshRecommendations(); })); }
++  function renderNav() { const nav = $('#main-nav'); nav.innerHTML = (navByRole[state.user.role] || navByRole.COORDINATOR).map(([page,label,ico]) => `<button class="nav-item ${state.page === page ? 'active' : ''}" data-page="${page}"${state.page === page ? ' aria-current="page"' : ''}>${icon(ico)}<span class="nav-label">${h(label)}</span>${page === 'notifications' && unreadCount() ? `<span class="nav-count">${number(unreadCount())}</span>` : ''}</button>`).join(''); $$('.nav-item', nav).forEach(button => button.addEventListener('click', () => { state.page = button.dataset.page; setNavOpen(false); renderNav(); renderPage(); $('#page-heading').focus({preventScroll:true}); if (state.page === 'recommendations') refreshRecommendations();
++      if (state.page === 'notifications') refreshWorkspace();
++    })); }
+@@ -198 +203 @@
+-    $('#user-avatar').textContent = initials(state.user.role === 'COORDINATOR' ? '[redacted]' : state.user.username);
++    $('#user-avatar').textContent = initials(userName());
+@@ -229 +234 @@
+-  function noticeBody({body, params}) {
++  function noticeBody({body, params, category, quantity:count, status}) {
+@@ -232 +237 @@
+-    if (body === 'noticeStatusBody') return h(body, params);
++    if (body === 'noticeStatusBody') return h(body, {category:categoryName(category),quantity:quantity(count,unitByCategory[category]),status:statusLabel(status)});
+@@ -237 +242 @@
+-    const supplies = visibleSupplies();
++    const supplies = visibleSupplies().filter(available);
+@@ -256,3 +261,3 @@
+-  function renderDemands() { const demands = visibleDemands(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' '+h('newDemand')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="demand-search" placeholder="${h('searchDemands')}" aria-label="${h('searchDemands')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('filters')}</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('request')}</th><th scope="col">${h('need')}</th><th scope="col">${h('urgency')}</th><th scope="col">${h('coverage')}</th><th scope="col">${h('state')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody id="demand-rows">${demands.map(d=>demandRow(d)).join('')}</tbody></table></div></section>`; }
+-  function demandRow(d) { const cover = coverage(d); return `<tr><td><div class="item-name" id="demand-${escapeHtml(d.id)}"><span class="item-swatch ${categoryClass(d.category)}"></span>${escapeHtml(d.id)}<span class="muted">· ${escapeHtml(organizationName(d.organization))}</span></div><small class="muted">${formatDate(d.createdAt.slice(0,10))} · ${escapeHtml(regionName(d.region))}</small></td><td>${escapeHtml(categoryName(d.category))}<br><span class="muted">${number(d.allocatedQuantity)} / ${escapeHtml(quantity(d.totalQuantity,d.unit))}</span></td><td><span class="status-pill ${d.urgency===3?'danger':d.urgency===2?'warning':''}">${h(urgencyKey(d.urgency))}</span></td><td><div class="mini-progress"><span style="width:${cover}%"></span></div><small class="muted">${percent(cover)}</small></td><td><span class="status-pill ${cover===100?'success':'warning'}">${h(cover===100?'covered':'demandOpen')}</span></td><td><button class="text-button" data-demand-id="${d.id}" aria-describedby="demand-${escapeHtml(d.id)}">${h('openDetails')}</button></td></tr>`; }
+-  function renderInventory() { const supplies = visibleSupplies(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-supply">'+icon('i-plus')+' '+h('registerBatch')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="inventory-search" placeholder="${h('searchInventory')}" aria-label="${h('searchInventory')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('availableOnly')}</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('batch')}</th><th scope="col">${h('depot')}</th><th scope="col">${h('available')}</th><th scope="col">${h('expiry')}</th><th scope="col">${h('readiness')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${supplies.map(s=>`<tr><td><div class="item-name" id="supply-${escapeHtml(s.id)}"><span class="item-swatch ${categoryClass(s.category)}"></span>${escapeHtml(categoryName(s.category))}</div><small class="muted">#${escapeHtml(s.id)} · ${escapeHtml(unitName(s.unit))}</small></td><td>${escapeHtml(organizationName(s.organization))}<br><small class="muted">${escapeHtml(regionName(s.region))}</small></td><td><strong>${number(s.remainingQuantity)}</strong> <span class="muted">/ ${number(s.initialQuantity)}</span></td><td><span class="status-pill ${s.expiryDate <= today?'warning':''}">${formatDate(s.expiryDate)}</span></td><td><div class="mini-progress"><span style="width:${Math.round(s.remainingQuantity/s.initialQuantity*100)}%"></span></div><small class="muted">${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</small></td><td><button class="text-button" data-supply-id="${escapeHtml(s.id)}" aria-describedby="supply-${escapeHtml(s.id)}">${h('details')}</button></td></tr>`).join('')}</tbody></table></div></section>`; }
++  function renderDemands() { const demands = visibleDemands(); return pageHeader(pageName(),'<button class="primary-button" data-action="new-demand">'+icon('i-plus')+' '+h('newDemand')+'</button>') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="demand-search" placeholder="${h('searchDemands')}" aria-label="${h('searchDemands')}"></div><select class="select-input compact" data-filter aria-label="${h('urgency')}"><option value="">${h('allPriorities')}</option>${[3,2,1].map(n=>`<option value="${n}">${h(urgencyKey(n))}</option>`).join('')}</select></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('request')}</th><th scope="col">${h('need')}</th><th scope="col">${h('urgency')}</th><th scope="col">${h('coverage')}</th><th scope="col">${h('state')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody id="demand-rows">${demands.map(d=>demandRow(d)).join('')}</tbody></table></div></section>`; }
++  function demandRow(d) { const cover = coverage(d); return `<tr data-value="${d.urgency}"><td><div class="item-name" id="demand-${escapeHtml(d.id)}"><span class="item-swatch ${categoryClass(d.category)}"></span>${escapeHtml(d.id)}<span class="muted">· ${escapeHtml(organizationName(d.organization))}</span></div><small class="muted">${formatDate(d.createdAt.slice(0,10))} · ${escapeHtml(regionName(d.region))}</small></td><td>${escapeHtml(categoryName(d.category))}<br><span class="muted">${number(d.allocatedQuantity)} / ${escapeHtml(quantity(d.totalQuantity,d.unit))}</span></td><td><span class="status-pill ${d.urgency===3?'danger':d.urgency===2?'warning':''}">${h(urgencyKey(d.urgency))}</span></td><td><div class="mini-progress"><span style="width:${cover}%"></span></div><small class="muted">${percent(cover)}</small></td><td><span class="status-pill ${cover===100?'success':'warning'}">${h(cover===100?'covered':'demandOpen')}</span></td><td><button class="text-button" data-demand-id="${d.id}" aria-describedby="demand-${escapeHtml(d.id)}">${h('openDetails')}</button></td></tr>`; }
++  function renderInventory() { const supplies = visibleSupplies(); return pageHeader(pageName(),state.user.role==='PROVIDER'?'<button class="primary-button" data-action="new-supply">'+icon('i-plus')+' '+h('registerBatch')+'</button>':'') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" id="inventory-search" placeholder="${h('searchInventory')}" aria-label="${h('searchInventory')}"></div><label class="filter-button"><input type="checkbox" data-filter value="available"> ${h('availableOnly')}</label></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('batch')}</th><th scope="col">${h('depot')}</th><th scope="col">${h('available')}</th><th scope="col">${h('expiry')}</th><th scope="col">${h('readiness')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${supplies.map(s=>`<tr data-value="${available(s)?'available':''}"><td><div class="item-name" id="supply-${escapeHtml(s.id)}"><span class="item-swatch ${categoryClass(s.category)}"></span>${escapeHtml(categoryName(s.category))}</div><small class="muted">#${escapeHtml(s.id)} · ${escapeHtml(unitName(s.unit))}</small></td><td>${escapeHtml(organizationName(s.organization))}<br><small class="muted">${escapeHtml(regionName(s.region))}</small></td><td><strong>${number(s.remainingQuantity)}</strong> <span class="muted">/ ${number(s.initialQuantity)}</span></td><td><span class="status-pill ${s.expiryDate < today()?'warning':''}">${formatDate(s.expiryDate)}</span></td><td><div class="mini-progress"><span style="width:${Math.round(s.remainingQuantity/s.initialQuantity*100)}%"></span></div><small class="muted">${percent(Math.round(s.remainingQuantity/s.initialQuantity*100))}</small></td><td><button class="text-button" data-supply-id="${escapeHtml(s.id)}" aria-describedby="supply-${escapeHtml(s.id)}">${h('details')}</button></td></tr>`).join('')}</tbody></table></div></section>`; }
+@@ -265 +270 @@
+-    const rows = result.suggestions.map(item=>`<article class="panel match-panel"><header class="match-header"><div><h2>${h('matchFor',{id:item.demandId,category:categoryName(state.demands.find(d=>d.id===item.demandId)?.category || 'UNKNOWN'),site:organizationName(state.demands.find(d=>d.id===item.demandId)?.organization || '')})}</h2><p>${h('batchAtDepot',{depot:organizationName(state.supplies.find(s=>s.id===item.supplyBatchId)?.organization || ''),id:item.supplyBatchId})}</p></div><span class="status-pill success">${h('recommended')}</span></header><dl class="match-summary"><div><dt>${h('recommended')}</dt><dd>${number(item.quantity)}</dd></div><div><dt>${h('score')}</dt><dd>${number(item.score.displayedTotal ?? item.score.total)}</dd></div><div><dt>${h('factor')}</dt><dd>${number(item.score.urgency)} · ${number(item.score.expiry)} · ${number(item.score.distance)}</dd></div></dl><div class="form-actions"><button type="button" class="primary-button" data-action="confirm-allocation" data-demand-id="${escapeHtml(item.demandId)}" data-supply-id="${escapeHtml(item.supplyBatchId)}" data-quantity="${item.quantity}">${h(state.compareMode === 'balanced' ? 'confirmBalanced' : 'confirmUrgency')}</button></div></article>`).join('');
++    const rows = result.suggestions.map(item=>`<article class="panel match-panel"><header class="match-header"><div><h2>${h('matchFor',{id:item.demandId,category:categoryName(state.demands.find(d=>d.id===item.demandId)?.category || 'UNKNOWN'),site:organizationName(state.demands.find(d=>d.id===item.demandId)?.organization || '')})}</h2><p>${h('batchAtDepot',{depot:organizationName(state.supplies.find(s=>s.id===item.supplyBatchId)?.organization || ''),id:item.supplyBatchId})}</p></div><span class="status-pill success">${h('recommended')}</span></header><dl class="match-summary"><div><dt>${h('recommended')}</dt><dd>${number(item.quantity)}</dd></div><div><dt>${h('score')}</dt><dd>${Number(item.score.total).toLocaleString(locale(), {maximumFractionDigits:2})}</dd></div><div><dt>${h('factor')}</dt><dd>${number(item.score.urgency)} · ${number(item.score.expiry)} · ${number(item.score.distance)}</dd></div></dl><div class="form-actions"><button type="button" class="primary-button" data-action="confirm-allocation" data-demand-id="${escapeHtml(item.demandId)}" data-supply-id="${escapeHtml(item.supplyBatchId)}" data-quantity="${item.quantity}">${h(state.compareMode === 'balanced' ? 'confirmBalanced' : 'confirmUrgency')}</button></div></article>`).join('');
+@@ -270,0 +276 @@
++    state.comparison = null;
+@@ -279 +285 @@
+-  function renderAllocations() { return pageHeader(pageName(),state.user.role==='COORDINATOR'?'<button class="primary-button" data-page-link="recommendations">'+icon('i-spark')+' '+h('openRecommendations')+'</button>':'') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" placeholder="${h('searchAllocations')}" aria-label="${h('searchAllocations')}"></div><button class="filter-button" type="button">${icon('i-filter')} ${h('allStates')}</button></div><table class="data-table"><thead><tr><th scope="col">${h('allocation')}</th><th scope="col">${h('destination')}</th><th scope="col">${h('quantity')}</th><th scope="col">${h('status')}</th><th scope="col">${h('updated')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${state.allocations.map(a=>`<tr><td><div class="item-name" id="allocation-${escapeHtml(a.id)}">${escapeHtml(a.id)}</div><small class="muted">${escapeHtml(a.demand)} · ${escapeHtml(categoryName(a.category))}</small></td><td>${escapeHtml(organizationName(a.destination))}</td><td>${escapeHtml(quantity(a.quantity,a.unit))}</td><td><span class="status-pill ${a.status==='DELIVERED'?'success':a.status==='CANCELLED'?'danger':'warning'}">${statusLabel(a.status)}</span></td><td class="muted">${relativeTime(a.updated)}</td><td><button class="text-button" data-allocation-id="${escapeHtml(a.id)}" aria-describedby="allocation-${escapeHtml(a.id)}">${h('openDetails')}</button>${state.user.role==='COORDINATOR'&&['PENDING','IN_TRANSIT'].includes(a.status)?` <select class="select-input compact" data-status-for="${escapeHtml(a.id)}" aria-label="${h('updateStatus')}"><option value="${a.status==='PENDING'?'IN_TRANSIT':'DELIVERED'}">${h(a.status==='PENDING'?'inTransit':'delivered')}</option><option value="CANCELLED">${h('cancel')}</option></select><button class="text-button" data-update-allocation="${escapeHtml(a.id)}">${h('save')}</button>`:''}</td></tr>`).join('')}</tbody></table></section>`; }
++  function renderAllocations() { return pageHeader(pageName(),state.user.role==='COORDINATOR'?'<button class="primary-button" data-page-link="recommendations">'+icon('i-spark')+' '+h('openRecommendations')+'</button>':'') + `<section class="panel"><div class="table-toolbar"><div class="search-wrap">${icon('i-search')}<input class="text-input" placeholder="${h('searchAllocations')}" aria-label="${h('searchAllocations')}"></div><select class="select-input compact" data-filter aria-label="${h('status')}"><option value="">${h('allStates')}</option>${['PENDING','IN_TRANSIT','DELIVERED','CANCELLED'].map(status=>`<option value="${status}">${statusLabel(status)}</option>`).join('')}</select></div><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">${h('allocation')}</th><th scope="col">${h('destination')}</th><th scope="col">${h('quantity')}</th><th scope="col">${h('status')}</th><th scope="col">${h('updated')}</th><th scope="col"><span class="sr-only">${h('actions')}</span></th></tr></thead><tbody>${state.allocations.map(a=>`<tr data-value="${escapeHtml(a.status)}"><td><div class="item-name" id="allocation-${escapeHtml(a.id)}">${escapeHtml(a.id)}</div><small class="muted">${escapeHtml(a.demand)} · ${escapeHtml(categoryName(a.category))}</small></td><td>${escapeHtml(organizationName(a.destination))}</td><td>${escapeHtml(quantity(a.quantity,a.unit))}</td><td><span class="status-pill ${a.status==='DELIVERED'?'success':a.status==='CANCELLED'?'danger':'warning'}">${statusLabel(a.status)}</span></td><td class="muted">${relativeTime(a.updated)}</td><td><button class="text-button" data-allocation-id="${escapeHtml(a.id)}" aria-describedby="allocation-${escapeHtml(a.id)}">${h('openDetails')}</button>${state.user.role==='COORDINATOR'&&['PENDING','IN_TRANSIT'].includes(a.status)?` <select class="select-input compact" data-status-for="${escapeHtml(a.id)}" aria-label="${h('updateStatus')}"><option value="${a.status==='PENDING'?'IN_TRANSIT':'DELIVERED'}">${h(a.status==='PENDING'?'inTransit':'delivered')}</option><option value="CANCELLED">${h('cancel')}</option></select><button class="text-button" data-update-allocation="${escapeHtml(a.id)}">${h('save')}</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>`; }
+@@ -300 +306 @@
+-    $$('[data-action]').forEach(el => el.addEventListener('click', () => handleAction(el.dataset.action,el)));
++    $$('[data-action]', $('#page-content')).forEach(el => el.addEventListener('click', () => handleAction(el.dataset.action,el)));
+@@ -306,2 +312,14 @@
+-    const search = $('#demand-search');
+-    if (search) search.addEventListener('input', () => { const term = search.value.toLowerCase(); $$('#demand-rows tr').forEach(row => row.classList.toggle('hidden', !row.textContent.toLowerCase().includes(term))); });
++    const search = $('.table-toolbar input.text-input');
++    const filter = $('.table-toolbar [data-filter]');
++    if (search && filter) {
++      const update = () => {
++        const term = search.value.trim().toLowerCase();
++        const choice = filter.type === 'checkbox' && !filter.checked ? '' : filter.value;
++        $$('.data-table tbody tr').forEach(row => {
++          const matches = row.textContent.toLowerCase().includes(term) && (!choice || row.dataset.value === choice);
++          row.classList.toggle('hidden', !matches);
++        });
++      };
++      search.addEventListener('input', update);
++      filter.addEventListener('change', update);
++    }
+@@ -319 +337 @@
+-  function openDemand(id) { const d = state.demands.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">${h('requestRef',{id:d.id})}</div><h2>${h('demandDetailTitle',{category:categoryName(d.category),site:organizationName(d.organization)})}</h2><p class="muted">${escapeHtml(regionName(d.region))} · ${h('createdDate',{date:formatDate(d.createdAt)})}</p><div class="modal-stat-grid"><div><b>${number(d.totalQuantity-d.allocatedQuantity)}</b><span>${h('stillNeeded')}</span></div><div><b>${d.urgency}/3</b><span>${h('urgencyLevel')}</span></div><div><b>${percent(coverage(d))}</b><span>${h('coveredLabel')}</span></div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button><button class="primary-button" data-action="recommend-from-modal">${h('findMatch')} ${icon('i-arrow')}</button></div>`); }
++  function openDemand(id) { const d = state.demands.find(x=>x.id===id); showModal(`<div class="modal-eyebrow">${h('requestRef',{id:d.id})}</div><h2>${h('demandDetailTitle',{category:categoryName(d.category),site:organizationName(d.organization)})}</h2><p class="muted">${escapeHtml(regionName(d.region))} · ${h('createdDate',{date:formatDate(d.createdAt)})}</p><div class="modal-stat-grid"><div><b>${number(d.totalQuantity-d.allocatedQuantity)}</b><span>${h('stillNeeded')}</span></div><div><b>${d.urgency}/3</b><span>${h('urgencyLevel')}</span></div><div><b>${percent(coverage(d))}</b><span>${h('coveredLabel')}</span></div></div><div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button>${state.user.role==='COORDINATOR'?`<button class="primary-button" data-action="recommend-from-modal">${h('findMatch')} ${icon('i-arrow')}</button>`:''}</div>`); }
+@@ -366 +384 @@
+-    showModal(`<h2>${h(demand?'newDemand':'registerBatch')}</h2><form id="modal-form" novalidate>${destination}<label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category"><option value="WATER">${h('water')}</option><option value="FOOD">${h('food')}</option><option value="BLANKET">${h('blanket')}</option></select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region"><option value="R1">${h('regionR1')}</option><option value="R2">${h('regionR2')}</option></select></div></div>${demand?`<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>`:`<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`);
++    showModal(`<h2>${h(demand?'newDemand':'registerBatch')}</h2><form id="modal-form" novalidate>${destination}<label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category"><option value="WATER">${h('water')}</option><option value="FOOD">${h('food')}</option><option value="BLANKET">${h('blanket')}</option></select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region"><option value="R1">${h('regionR1')}</option><option value="R2">${h('regionR2')}</option></select></div></div>${demand?`<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>`:`<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today()}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`);
+@@ -372 +390 @@
+-      if (!demand && (!data.expiryDate || data.expiryDate < today || $('#modal-expiryDate').validity.badInput || $('#modal-expiryDate').validity.rangeOverflow)) return fieldError('modal-expiryDate','invalidExpiry',{date:formatDate(today)});
++      if (!demand && (!data.expiryDate || data.expiryDate < today() || $('#modal-expiryDate').validity.badInput || $('#modal-expiryDate').validity.rangeOverflow)) return fieldError('modal-expiryDate','invalidExpiry',{date:formatDate(today())});
+@@ -459 +477,6 @@
+-    try { if (await refreshWorkspace()) toast('refreshed'); }
++    try {
++      if (await refreshWorkspace()) {
++        if (state.page === 'recommendations') await refreshRecommendations();
++        toast('refreshed');
++      }
++    }
+@@ -466 +489 @@
+-    if (name === 'weight-mode' && Object.hasOwn(weightProfiles,value)) {
++    if (name === 'weight-mode' && ['balanced','urgency'].includes(value)) {
+diff --git a/src/main/webapp/i18n.js b/src/main/webapp/i18n.js
+index d15b9df..ca17ba6 100644
+--- a/src/main/webapp/i18n.js
++++ b/src/main/webapp/i18n.js
+@@ -9 +9 @@
+-    factor: ["Factor", "评分因素"],
++    factor: ["Urgency · Expiry · Distance", "紧急程度 · 临期 · 距离"],
+@@ -42 +41,0 @@
+-    coordinatorName: ["[redacted]", "[redacted]"],
+@@ -58 +57 @@
+-    filters: ["Filters", "筛选"],
++    allPriorities: ["All priorities", "全部紧急程度"],
+@@ -85 +84 @@
+-    pendingReview: ["Pending review", "待审核"],
++    pendingReview: ["Pending delivery", "待交付"],
+@@ -107 +106 @@
+-    updated: ["Updated", "更新时间"],
++    updated: ["Created", "创建时间"],
+@@ -129 +128 @@
+-    allocationReadyBody: ["{quantity} queued for confirmation.", "{quantity}物资等待确认。"],
++    allocationReadyBody: ["{quantity} reserved for delivery.", "已预留 {quantity} 件物资，等待交付。"],
+@@ -138 +137 @@
+-    missingPassword: ["Enter a password or use quick demo access.", "请输入密码，或选择快速进入演示。"],
++    missingPassword: ["Enter a password.", "请输入密码。"],
+diff --git a/src/main/webapp/index.html b/src/main/webapp/index.html
+index 9a0721a..f1e9894 100644
+--- a/src/main/webapp/index.html
++++ b/src/main/webapp/index.html
+@@ -9,3 +8,0 @@
+-  <link rel="preconnect" href="https://fonts.googleapis.com">
+-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
