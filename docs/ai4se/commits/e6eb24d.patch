@@ -1,0 +1,43 @@
+diff --git a/AI4SE.md b/AI4SE.md
+index 2613088..cd2652c 100644
+--- a/AI4SE.md
++++ b/AI4SE.md
+@@ -433,3 +433,13 @@
+ - **CI 证据**　[50323846924](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50323846924) 完成 12 项单元测试、8 项集成测试、7 项发布测试、3 项双语测试、Chromium 业务流程、重建对账和单 WAR 下载校验。PR 事件的 SSH 部署步骤按条件跳过。
+ - **演示站验证**　隔离环境注入激活后失败，确认回退到原始 WAR 并成功重试。维护端核对 PR 事件、提交与制品摘要，完成数据库和消息日志备份后安装 `ROOT.war`，SHA-256 为 `ec4921e6932d14c38557c113b2201c243212ed9d00c120818b36ea042ed8d539`。公网四账号登录、权限、退出、双受助点列表和 Swagger 就绪调用均通过。3 条需求、3 个批次、2 笔交付、12 条通知保留，对账差异为零。网关兼容 `/reliefmatch/api`，新工作台使用 `/api`。
+ - **发布权限与团队决定**　真实网关中继拒绝 PR 事件，当前制品保持一致。应用机单独核验 `master` 运行 `50317102039` 的原始 WAR 来源和摘要通过，未执行该历史制品的切换。沿用用户授权的独立分支和 [PR #4](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/4)，团队评审、合并及合并后首次真实 SSH 自动发布待完成。
++
++### 2026-12-18｜同步部署策略并完成线上切换
++
++- **阶段**：实施、测试与评审、交付。
++- **目标与交互**：黄奇要求在李胤龙更新部署策略后同步远端仓库，并再次执行线上切换。
++- **同步与设计**：工作区在 `ee5bf30` 干净，`git fetch origin` 获取 PR #4 合并后的 `d97bf72`，随后 fast-forward 同步。新策略由应用主机上的接收器执行只读 WildFly 预检，再通过现有受限 relay 收取并校验测试制品。Java/WildFly 与 HTTPS 网关分工；业务功能使用独立 `coordination` 数据库，库存数据库保持分开。预检覆盖两个数据源的 JNDI、JTA、JDBC URL 和连接池、持久且未暂停的 `ReliefMatchEvents` 队列，以及已有发布版本的一致性。应用 readiness 检查依赖业务数据库迁移完成。
++- **旧方案更正**：此前提出的 `reliefmatch_v2` 共享 schema 和 `RELIEFMATCH_PRECONFIGURE_KEY` 不适用于合并后的课堂主机策略。此主机使用单独 `coordination` 数据库和本机 WildFly 预检；工作流不再要求预配置私钥，也不通过部署 relay 执行任意 shell。
++- **验证与结果**：主分支 GitHub Actions 运行 [50328799484](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50328799484) 对提交 `d97bf7206cb8376d55aaa821d8940ac55d68e298255fedd826ecaebcdb81493b` 完成 `verify`、浏览器与恢复检查、制品核验及线上部署，结论 `success`。发布日志为 `Verified deployment healthy`，部署 WAR 的 SHA-256 为 `8ab0659bdd0f328c47db3d641bb2a8b76d7eea8745ddee514250485cbff58e49`。终端请求公网根页面、JS、CSS、翻译脚本、Swagger、OpenAPI 和 readiness 均返回 HTTP 200。readiness 确认业务数据库连接正常。公网 health 不显示队列详情，队列状态由接收器通过本机 WildFly 管理端在发布前核验。
++- **证据与提交**：具体配置及验证摘要见[线上切换证据](docs/ai4se/evidence/2026-12-18-online-cutover-success.md)、[主机运行说明](deploy/demo/README.md)和 [CI 工作流](.github/workflows/verify.yml)。本次 AI4SE 记录及证据提交待补充。GitHub `master` 已快进同步至 `d97bf72`。
++- **待办**：无需再配置 `RELIEFMATCH_PRECONFIGURE_KEY`。本次仅执行 CI 中的 Chromium 流程和命令行线上 GET 检查，未进行新的线上人工登录会话；后续如果要验收真实账号用户流程，按课程组指南使用授权的演示账号。
+diff --git a/docs/ai4se/evidence/2026-12-18-online-cutover-success.md b/docs/ai4se/evidence/2026-12-18-online-cutover-success.md
+new file mode 100644
+index 0000000..26efb21
+--- /dev/null
++++ b/docs/ai4se/evidence/2026-12-18-online-cutover-success.md
+@@ -0,0 +1,19 @@
++# Online cutover after deployment strategy update
++
++## Remote strategy and sync
++
++Huang Qi asked Codex to synchronize `master` and retry the online cutover after Li Yinyong updated the deployment strategy. The local branch was clean at `ee5bf30318a7ea827a83c47e24b34ad69f96ef83c68e170c8c946606f8d51462`. A fast-forward brought it to merge commit `d97bf7206cb8376d55aaa821d8940ac55d68e298255fedd826ecaebcdb81493b`, which includes PR #4 and the updated host workflow.
++
++The updated design uses a separate `coordination` database on the Java host and native WildFly resources. The old inventory database remains separate. `deploy/demo/delivery.py` runs its local `check_host()` before replacing the current WAR. It checks both datasource JNDI bindings, JTA modes, JDBC URLs and live connections, then checks the durable, unpaused `ReliefMatchEvents` queue. The app readiness check also requires the business database migration to be available. This supersedes the earlier `reliefmatch_v2` schema and separate `RELIEFMATCH_PRECONFIGURE_KEY` proposal for this host.
++
++## CI delivery and live checks
++
++GitHub Actions run [50328799484](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50328799484) for `d97bf7206cb8376d55aaa821d8940ac55d68e298255fedd826ecaebcdb81493b` completed with `success`. The `verify` job, browser and restart recovery workflow, artifact check, and `Deploy verified master to the demo server` step all completed successfully. The delivery log ended with `Verified deployment healthy`. The deployed `ROOT.war` artifact SHA-256 was `8ab0659bdd0f328c47db3d641bb2a8b76d7eea8745ddee514250485cbff58e49`.
++
++Terminal-only public GET checks after delivery returned HTTP 200 for `/`, `/app.js`, `/app.css`, `/i18n.js`, `/docs/`, `/openapi.yaml`, and `/api/health/ready`. Readiness returned `{"businessDate":"2026-12-14","check":"ready","database":"PostgreSQL connected","status":"UP"}`. The fixed business date is the configured demonstration scenario date. The browser UI and API are served at the root context.
++
++## Outcome and remaining scope
++
++The online switch succeeded. The receiver's successful preflight and activation verified the host datasources, database connections, queue and application readiness before advancing the deployment pointer. The service is now the integrated root WAR from `reliefmatch/` plus the retained inventory API. No legacy inventory database migration was performed. The public health response does not expose queue details; the queue check is performed locally through the WildFly management interface before each delivery.
++
++This task used command-line HTTP checks and the Chromium workflow from CI. It did not perform a new manual authenticated browser session against the live site. No credentials were printed or added to this evidence.
