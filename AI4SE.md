@@ -366,3 +366,4 @@
 - **审查与验证**：`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 通过 12 项单元测试和 8 项集成测试，零失败、零错误、零跳过，并通过同一 `ROOT.war` 根上下文 readiness 检查。集成测试包括两个 shelter 列表、权限、选择 `shelter-02` 创建需求及目标站点可见性。Linux Python 3.13 容器中 5 项部署测试通过。两个前端脚本语法检查、3 项双语词条测试、Bash 语法检查和 `git diff --check` 通过。三处 WAR 文件 SHA-256 均为 `FD7D9840A6AD35F87F433847F48C174320A6B3EE5E8FD4F6983E3A5C78B5DADF`。终端 smoke 检查本地页面 HTTP 200、北区账号入口存在、readiness 为 UP。未进行浏览器视觉检查，也未在远端主机执行 schema 或 WildFly 前置配置。
 - **证据与提交**：实现提交为 `b644a8b`，合并最新远端 `master` 的提交为 `857f667`。详细证据见 [2026-12-18-ci-reliefmatch-org-selector.md](docs/ai4se/evidence/2026-12-18-ci-reliefmatch-org-selector.md)。当前证据追加提交待创建并推送。
 - **待办**：由主机运维执行 `deploy/prepare-reliefmatch.sql` 和 `deploy/reliefmatch-online.cli`，确认 `/api/health/ready` 后设置 `RELIEFMATCH_HOST_PREPARED=true`。之后再让 GitHub Actions 执行一次受保护的演示部署，并核对公开演示入口。浏览器渲染、窄屏和键盘可用性仍待人工验收。
+- **补充证据**：实现提交快照见 [b644a8b.patch](docs/ai4se/commits/b644a8b.patch)。

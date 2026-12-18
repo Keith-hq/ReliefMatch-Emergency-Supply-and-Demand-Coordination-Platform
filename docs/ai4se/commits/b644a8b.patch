@@ -1,0 +1,963 @@
+commit b644a8bf00333e5e837c4bcc0af8f0eb8caa4cc96278279ce873cef9ffab20f7
+Author:     Keith-hq <2451914@tongji.edu.cn>
+AuthorDate: Fri Dec 18 15:54:12 2026 +0800
+Commit:     Keith-hq <2451914@tongji.edu.cn>
+CommitDate: Fri Dec 18 15:54:12 2026 +0800
+
+    feat: target ReliefMatch CI and select shelters dynamically
+
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+index 4d32522..b4a7807 100644
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -8,11 +8,18 @@ permissions:
+ jobs:
+   verify:
+     runs-on: ubuntu-latest
+-    timeout-minutes: 20
++    timeout-minutes: 30
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
+           persist-credentials: false
++      - name: Set up Java 21
++        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
++        with:
++          distribution: temurin
++          java-version: '21'
++          cache: maven
++          cache-dependency-path: reliefmatch/pom.xml
+       - name: Check deployment rules and rollback
+         run: python3 -m unittest discover -s deploy/demo -v
+       - name: Check English and Chinese interface messages
+@@ -20,13 +27,12 @@ jobs:
+           node --check reliefmatch/src/main/webapp/app.js
+           node --check reliefmatch/src/main/webapp/i18n.js
+           node --test scripts/check-i18n.mjs
+-      - name: Build, run unit tests and exercise the Compose stack
+-        run: ./scripts/integration.sh
+-        env:
+-          EXPORT_WAR: 'true'
+-      - name: Save the tested application
++      - name: Build, test and exercise the ReliefMatch Compose stack
++        run: bash ./scripts/verify-reliefmatch.sh
++      - name: Save the tested ReliefMatch application
+         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+         with:
++          name: ROOT.war
+           path: target/ROOT.war
+           archive: false
+           if-no-files-found: error
+@@ -51,7 +57,7 @@ jobs:
+           unzip -tq release/ROOT.war
+           sha256sum release/ROOT.war
+       - name: Deploy verified master to the demo server
+-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true'
++        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true' && vars.RELIEFMATCH_HOST_PREPARED == 'true'
+         env:
+           DEPLOY_KEY: ${{ secrets.RELIEFMATCH_DEPLOY_KEY }}
+           PINNED_HOST: ${{ secrets.RELIEFMATCH_KNOWN_HOST }}
+diff --git a/README.md b/README.md
+index 0d3a0d7..e21b8af 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@ ReliefMatch uses simulated supplies and organisations for a classroom exercise.
+ 
+ The full application and its canonical bilingual console are in [`reliefmatch/`](reliefmatch/README.md). The console there uses the second-stage demand, recommendation, allocation, notification, and bearer-authentication APIs. Start it from that directory and open `http://localhost:8080/reliefmatch/`.
+ 
+-The root Maven project is retained as the first-stage inventory API and is still used by the existing CI and deployment workflow. Its former console has been merged into `reliefmatch/` and is no longer packaged in the root WAR. The root service continues to expose its REST API and generated Swagger documentation.
++The root Maven project is retained as the first-stage inventory API. CI and the demo release now build and test `reliefmatch/`. The tested second-stage WAR is passed to the existing receiver as `ROOT.war`, while the WAR itself selects its context from its deployment filename. The root service remains available for local first-stage work and is no longer the public demo release target.
+ 
+ ## Run locally
+ 
+@@ -77,7 +77,7 @@ Run `mvn clean verify` with Java 21 and Maven 3.9.9 for JUnit tests and the WAR.
+ ./scripts/integration.sh
+ ```
+ 
+-The script uses a separate Compose project, an ephemeral loopback port and disposable volumes. It tests database constraints, real HTTP sessions, role and organisation isolation, registration, expiry, pagination and concurrent inserts. A temporary startup bean sends a uniquely tagged JMS message, receives that message and is undeployed. The test recreates both containers and checks the saved batch again. The exit handler removes only the test project. GitHub Actions runs these checks on pull requests and pushes to `master`.
++The root script uses a separate Compose project, an ephemeral loopback port and disposable volumes for first-stage API diagnostics. GitHub Actions uses `scripts/verify-reliefmatch.sh` for the active second-stage application.
+ 
+ ## Demo checklist
+ 
+@@ -92,8 +92,12 @@ The script uses a separate Compose project, an ephemeral loopback port and dispo
+ 
+ The demo serves Swagger UI at `/docs/` and the API on the same HTTPS origin. Ask the operator for the address and a demo account. Use simulated data. Sign out and refresh the page after testing to clear the request editor.
+ 
+-GitHub Actions builds the image, runs the integration suite, recreates the containers and exports the tested `ROOT.war`. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, the repository variable `RELIEFMATCH_DEPLOY_ENABLED=true` enables the SSH delivery step. The gateway uses the dedicated key and pinned host entry in `RELIEFMATCH_DEPLOY_KEY` and `RELIEFMATCH_KNOWN_HOST`.
++GitHub Actions runs the full `reliefmatch/` build, unit tests, Compose API/JMS checks and PostgreSQL/Artemis integration tests. It exports the tested `reliefmatch.war` bytes as `ROOT.war` for the existing receiver protocol. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, the repository variables `RELIEFMATCH_DEPLOY_ENABLED=true` and `RELIEFMATCH_HOST_PREPARED=true` enable SSH delivery. Set the host-prepared variable only after the isolated schema, WildFly data sources and queue are installed and the root-context readiness route has been checked. The gateway uses the dedicated key and pinned host entry in `RELIEFMATCH_DEPLOY_KEY` and `RELIEFMATCH_KNOWN_HOST`.
+ 
+ The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
+ 
+-The release updates the application on an existing Java 21 / WildFly 38.0.1.Final host. Coordinate database migrations, changes to the runtime, deployment scripts and gateway configuration with the operator. Run `python3 -m unittest discover -s deploy/demo -v` to test the delivery checks and simulated rollback.
++The ReliefMatch WAR has no fixed context root. The local Compose file names it `reliefmatch.war`, which serves `/reliefmatch/`. The current demo receiver names the same tested bytes `ROOT.war`, which serves the console at `/`. The health API retains `/api/health` for the receiver's first rollout check and exposes `/api/health/ready` for database readiness.
++
++The demo host runs Java 21 and WildFly 38.0.1.Final. Before its first ReliefMatch release, an operator must prepare the isolated `reliefmatch_v2` database schema and add the two ReliefMatch data sources and `ReliefMatchEvents` queue. Apply [the schema preparation SQL](deploy/prepare-reliefmatch.sql) to the existing `reliefmatch` database as its database administrator with `psql -d reliefmatch -f deploy/prepare-reliefmatch.sql`. Configure `DB_PASSWORD` in the WildFly service environment, then apply [the live WildFly configuration](deploy/reliefmatch-online.cli) with `$JBOSS_HOME/bin/jboss-cli.sh --connect --file=deploy/reliefmatch-online.cli`. Check the root-context readiness route before setting `RELIEFMATCH_HOST_PREPARED=true`. Fresh host setup also includes these resources in [deploy/wildfly.cli](deploy/wildfly.cli) and [deploy/init.sql](deploy/init.sql). This keeps the existing first-stage tables in `public` while the second-stage migrations use `reliefmatch_v2`.
++
++Run `python3 -m unittest discover -s deploy/demo -v` to test the delivery checks and simulated rollback. The GitHub Actions workflow also checks the ReliefMatch artifact and health route.
+diff --git a/deploy/demo/delivery.py b/deploy/demo/delivery.py
+index b90099a..095432b 100644
+--- a/deploy/demo/delivery.py
++++ b/deploy/demo/delivery.py
+@@ -16,6 +16,9 @@ REPO = 'Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform'
+ API = 'https://api.github.com/repos/' + REPO
+ ENDPOINT = ('127.0.0.1', 28764)
+ MAX_SIZE = 16 * 1024 * 1024
++ARTIFACT_NAME = 'ROOT.war'
++RELIEFMATCH_HEALTH = '/api/health/ready'
++LEGACY_HEALTH = '/api/health'
+ DEPLOYMENTS = Path('wildfly/standalone/deployments')
+ CURRENT = Path('current.war')
+ RELEASES = Path('releases')
+@@ -41,7 +44,7 @@ def verify(run_id, war):
+         raise ValueError('verification not successful')
+     digest = hashlib.sha256(war).hexdigest()
+     artifacts = github(path + '/artifacts')['artifacts']
+-    if not any(a['name'] == 'ROOT.war' and not a['expired'] and a['size_in_bytes'] == len(war)
++    if not any(a['name'] == ARTIFACT_NAME and not a['expired'] and a['size_in_bytes'] == len(war)
+                and a['workflow_run']['head_sha'] == sha and a['digest'] == 'sha256:' + digest for a in artifacts):
+         raise ValueError('unverified artifact')
+     if github('/branches/master')['commit']['sha'] != sha:
+@@ -49,16 +52,21 @@ def verify(run_id, war):
+     return digest
+ 
+ 
+-def healthy():
++def endpoint_healthy(path):
+     client = build_opener(ProxyHandler({}))
+     try:
+-        with client.open('http://127.0.0.1:28763/api/health', timeout=3) as response:
++        with client.open('http://127.0.0.1:28763' + path, timeout=3) as response:
+             return json.load(response)['status'] == 'UP'
+     except (OSError, ValueError, KeyError):
+         return False
+ 
+ 
+-def activate(release):
++def healthy():
++    # Accept the currently running first-stage app as a rollback baseline.
++    return endpoint_healthy(RELIEFMATCH_HEALTH) or endpoint_healthy(LEGACY_HEALTH)
++
++
++def activate(release, require_reliefmatch=False):
+     marker = DEPLOYMENTS / 'ROOT.war.deployed'
+     old_time = marker.stat().st_mtime_ns if marker.exists() else None
+     with tempfile.TemporaryDirectory(dir=DEPLOYMENTS) as temp:
+@@ -70,7 +78,8 @@ def activate(release):
+     while time.monotonic() < deadline:
+         time.sleep(2)
+         try:
+-            if marker.stat().st_mtime_ns != old_time and healthy():
++            deployed_health = endpoint_healthy(RELIEFMATCH_HEALTH) if require_reliefmatch else healthy()
++            if marker.stat().st_mtime_ns != old_time and deployed_health:
+                 return
+         except FileNotFoundError:
+             pass
+@@ -92,7 +101,7 @@ def install(digest, war):
+         pointer = Path(temp) / 'next'
+         pointer.symlink_to(release)
+         try:
+-            activate(release)
++            activate(release, require_reliefmatch=True)
+             pointer.replace(CURRENT)
+         except Exception:
+             activate(previous)
+diff --git a/deploy/demo/test_delivery.py b/deploy/demo/test_delivery.py
+index 98ce85f..2c66d8f 100644
+--- a/deploy/demo/test_delivery.py
++++ b/deploy/demo/test_delivery.py
+@@ -3,7 +3,7 @@ import os
+ from pathlib import Path
+ import tempfile
+ import unittest
+-from unittest.mock import patch
++from unittest.mock import call, patch
+ 
+ import delivery
+ 
+@@ -16,7 +16,7 @@ class DeliveryTest(unittest.TestCase):
+         self.run = dict(event='push', head_branch='master', path='.github/workflows/verify.yml',
+                         head_repository={'full_name': delivery.REPO}, head_sha='current')
+         self.job = dict(name='verify', head_sha='current', conclusion='success')
+-        self.artifact = dict(name='ROOT.war', expired=False, size_in_bytes=len(self.package),
++        self.artifact = dict(name=delivery.ARTIFACT_NAME, expired=False, size_in_bytes=len(self.package),
+                              workflow_run={'head_sha': 'current'}, digest='sha256:' + self.digest)
+         self.head = {'sha': 'current'}
+         replies = {'/actions/runs/123': self.run, '/actions/runs/123/jobs': {'jobs': [self.job]},
+@@ -37,11 +37,19 @@ class DeliveryTest(unittest.TestCase):
+     def test_unverified_sources(self):
+         for item, field, value in [(self.run, 'event', 'pull_request'), (self.run, 'head_branch', 'other'),
+                                    (self.run, 'path', 'other.yml'), (self.job, 'conclusion', 'failure'),
+-                                   (self.artifact, 'expired', True), (self.artifact, 'name', 'other.war'),
++                                   (self.artifact, 'expired', True), (self.artifact, 'name', 'reliefmatch.war'),
+                                    (self.head, 'sha', 'newer')]:
+             with self.subTest(field=field), patch.dict(item, {field: value}), self.assertRaises(ValueError):
+                 delivery.verify('123', self.package)
+ 
++    def test_healthy_accepts_reliefmatch_and_legacy_rollback_routes(self):
++        with patch.object(delivery, 'endpoint_healthy', side_effect=[True]) as probe:
++            self.assertTrue(delivery.healthy())
++            probe.assert_called_once_with(delivery.RELIEFMATCH_HEALTH)
++        with patch.object(delivery, 'endpoint_healthy', side_effect=[False, True]) as probe:
++            self.assertTrue(delivery.healthy())
++            probe.assert_has_calls([call(delivery.RELIEFMATCH_HEALTH), call(delivery.LEGACY_HEALTH)])
++
+     @patch.object(delivery, 'healthy', return_value=True)
+     @patch.object(delivery, 'activate')
+     def test_rollback_then_success(self, activate, _health):
+@@ -57,10 +65,12 @@ class DeliveryTest(unittest.TestCase):
+         with self.assertRaises(RuntimeError):
+             delivery.install(self.digest, self.package)
+         self.assertEqual(activate.call_args.args, (previous.resolve(),))
++        self.assertEqual(activate.call_args_list[0], call(delivery.RELEASES / (self.digest + '.war'), require_reliefmatch=True))
+         self.assertEqual(delivery.CURRENT.read_bytes(), b'previous')
+         activate.side_effect = None
+         delivery.install(self.digest, self.package)
+         self.assertEqual(delivery.CURRENT.read_bytes(), self.package)
++        self.assertEqual(activate.call_args_list[2], call(delivery.RELEASES / (self.digest + '.war'), require_reliefmatch=True))
+         self.assertTrue(previous.is_file())
+         delivery.install(self.digest, self.package)
+         self.assertEqual(activate.call_count, 3)
+diff --git a/deploy/init.sql b/deploy/init.sql
+index f4194de..e2a7242 100644
+--- a/deploy/init.sql
++++ b/deploy/init.sql
+@@ -8,6 +8,7 @@
+ BEGIN;
+ CREATE EXTENSION pgcrypto;
+ CREATE ROLE relief_app LOGIN PASSWORD :'app_password';
++CREATE SCHEMA reliefmatch_v2 AUTHORIZATION relief_app;
+ CREATE TABLE organization (
+     id bigint PRIMARY KEY,
+     name text NOT NULL,
+diff --git a/deploy/prepare-reliefmatch.sql b/deploy/prepare-reliefmatch.sql
+new file mode 100644
+index 0000000..46dd36b
+--- /dev/null
++++ b/deploy/prepare-reliefmatch.sql
+@@ -0,0 +1,5 @@
++BEGIN;
++CREATE SCHEMA IF NOT EXISTS reliefmatch_v2 AUTHORIZATION relief_app;
++ALTER SCHEMA reliefmatch_v2 OWNER TO relief_app;
++GRANT USAGE, CREATE ON SCHEMA reliefmatch_v2 TO relief_app;
++COMMIT;
+diff --git a/deploy/reliefmatch-online.cli b/deploy/reliefmatch-online.cli
+new file mode 100644
+index 0000000..cec2a8d
+--- /dev/null
++++ b/deploy/reliefmatch-online.cli
+@@ -0,0 +1,4 @@
++/subsystem=datasources/data-source=ReliefMatchV2DS:add(jndi-name=java:jboss/datasources/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch?currentSchema=reliefmatch_v2",user-name=relief_app,password="${env.DB_PASSWORD}",jta=false,validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
++/subsystem=datasources/data-source=ReliefMatchJpaDS:add(jndi-name=java:jboss/datasources/ReliefMatchJpaDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch?currentSchema=reliefmatch_v2",user-name=relief_app,password="${env.DB_PASSWORD}",jta=true,validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
++/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents:add(entries=["java:/jms/queue/ReliefMatchEvents"],durable=true)
++:reload
+diff --git a/deploy/wildfly.cli b/deploy/wildfly.cli
+index 8d1f508..4e12f98 100644
+--- a/deploy/wildfly.cli
++++ b/deploy/wildfly.cli
+@@ -3,6 +3,9 @@ embed-server --server-config=standalone-full.xml --std-out=echo
+ /subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=org.postgresql,driver-class-name=org.postgresql.Driver)
+ /subsystem=datasources/data-source=ReliefMatchDS:add(jndi-name=java:/jdbc/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch",user-name=relief_app,password="${env.DB_PASSWORD}",validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
+ /subsystem=messaging-activemq/server=default/jms-queue=AllocationEvents:add(entries=["java:/jms/queue/AllocationEvents"],durable=true)
++/subsystem=datasources/data-source=ReliefMatchV2DS:add(jndi-name=java:jboss/datasources/ReliefMatchDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch?currentSchema=reliefmatch_v2",user-name=relief_app,password="${env.DB_PASSWORD}",jta=false,validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
++/subsystem=datasources/data-source=ReliefMatchJpaDS:add(jndi-name=java:jboss/datasources/ReliefMatchJpaDS,driver-name=postgresql,connection-url="jdbc:postgresql://db:5432/reliefmatch?currentSchema=reliefmatch_v2",user-name=relief_app,password="${env.DB_PASSWORD}",jta=true,validate-on-match=true,check-valid-connection-sql="SELECT 1",max-pool-size=15)
++/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents:add(entries=["java:/jms/queue/ReliefMatchEvents"],durable=true)
+ /extension=org.wildfly.extension.microprofile.openapi-smallrye:add()
+ /subsystem=microprofile-openapi-smallrye:add()
+ stop-embedded-server
+diff --git "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md" "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
+index 1b1d00c..f142893 100644
+--- "a/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
++++ "b/docs/\347\254\254\344\272\214\351\230\266\346\256\265\350\256\276\350\256\241\344\270\216\344\272\244\346\216\245.md"
+@@ -26,7 +26,7 @@ Outbox 发送器 → 持久 JMS 队列 → 消费者 → 站内通知
+ 
+ 这些文档中的细节已通过三位成员审核，作为第二阶段实现输入。原基线的业务要求优先，实施时仍需记录必要的技术调整。不得把设计稿写成已运行的应用、数据库连接或通过的测试。
+ 
+-仓库保留两个 Maven WAR 项目。根目录项目是第一阶段供方/受助点库存 API，`reliefmatch/` 是完整第二阶段业务应用，包含需求、推荐、分配、Outbox/JMS 和通知功能。刘鸿铭的双语控制台已迁入 `reliefmatch/src/main/webapp/` 并作为唯一维护的浏览器界面，根 WAR 不再打包页面。根项目仍由现有 CI 和部署流程构建，`reliefmatch/` 通过 `reliefmatch/scripts/verify.ps1` 单独验证。当前共享远端部署仍指向根 WAR，切换部署产物到第二阶段应用尚未进行。
++仓库保留两个 Maven WAR 项目。根目录项目是第一阶段供方/受助点库存 API，`reliefmatch/` 是完整第二阶段业务应用，包含需求、推荐、分配、Outbox/JMS 和通知功能。刘鸿铭的双语控制台已迁入 `reliefmatch/src/main/webapp/` 并作为唯一维护的浏览器界面，根 WAR 不再打包页面。GitHub Actions 现构建并验证 `reliefmatch/`，将同一份已测试 WAR 字节按现有接收协议命名为 `ROOT.war`。本地 Docker 以 `reliefmatch.war` 名称部署到 `/reliefmatch`，演示接收器以 `ROOT.war` 部署到根上下文。生产主机首次切换还需在现有数据库中创建隔离 schema，并应用 ReliefMatch 专用数据源和 JMS 队列配置。
+ 
+ ## 当前阶段完成情况
+ 
+diff --git a/reliefmatch/Dockerfile b/reliefmatch/Dockerfile
+index e7f0bd5..c79151b 100644
+--- a/reliefmatch/Dockerfile
++++ b/reliefmatch/Dockerfile
+@@ -1,10 +1,12 @@
+-FROM quay.io/wildfly/wildfly:42.0.1.Final-jdk21
++FROM quay.io/wildfly/wildfly:38.0.1.Final-jdk21
++ARG RELIEFMATCH_WAR_SOURCE=target/reliefmatch.war
++ARG RELIEFMATCH_DEPLOYMENT_NAME=reliefmatch.war
+ USER root
+ RUN mkdir -p /opt/jboss/wildfly/modules/org/postgresql/main
+ COPY target/driver/postgresql.jar /opt/jboss/wildfly/modules/org/postgresql/main/postgresql.jar
+ COPY docker/postgresql-module.xml /opt/jboss/wildfly/modules/org/postgresql/main/module.xml
+ COPY docker/configure-wildfly.cli /opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli
+-COPY --chown=jboss:jboss target/reliefmatch.war /opt/jboss/wildfly/standalone/deployments/reliefmatch.war
++COPY --chown=jboss:jboss ${RELIEFMATCH_WAR_SOURCE} /opt/jboss/wildfly/standalone/deployments/${RELIEFMATCH_DEPLOYMENT_NAME}
+ RUN /opt/jboss/wildfly/bin/jboss-cli.sh --file=/opt/jboss/wildfly/standalone/configuration/configure-wildfly.cli && chown -R jboss:jboss /opt/jboss/wildfly/standalone
+ USER jboss
+ EXPOSE 8080
+diff --git a/reliefmatch/README.md b/reliefmatch/README.md
+index 5967362..5e7a0dc 100644
+--- a/reliefmatch/README.md
++++ b/reliefmatch/README.md
+@@ -8,7 +8,7 @@ Jakarta EE emergency supply and demand coordination demo. The application provid
+ - Java 21
+ - Maven 3.9.9 or later
+ 
+-The container build uses WildFly 42.0.1.Final on Java 21 with `standalone-full.xml`, PostgreSQL 16, and the WildFly Artemis messaging subsystem. The server provides Jakarta EE 11 while the application compiles against Jakarta EE 10 APIs. The implementation uses the compatible Jakarta APIs available on both. Credentials in this document and Compose defaults are for local coursework demonstrations only.
++The container build uses WildFly 38.0.1.Final on Java 21 with `standalone-full.xml`, PostgreSQL 16, and the WildFly Artemis messaging subsystem. The server provides Jakarta EE 10, matching the application API baseline. Credentials in this document and Compose defaults are for local coursework demonstrations only.
+ 
+ ## Start the platform
+ 
+@@ -16,7 +16,7 @@ From this directory first run `mvn -B clean package`, then run `docker compose u
+ 
+ The browser application uses the bilingual coordination console from the first-stage project. English and Simplified Chinese are available from Settings. The console calls this application's bearer-token API for login, role-scoped data, recommendations, allocation updates, and notification read status. No page action substitutes local demo data for a server response.
+ 
+-The application applies versioned SQL migrations on startup and inserts synthetic organizations, one demand and one supply batch. Demo accounts are `coord-demo`, `shelter-demo`, and `supplier-demo`. The local-only default password is `DemoOnly-Password-123!`. Override it on first database initialization with `DEMO_PASSWORD`. Do not use demo credentials or the Compose database password outside a local isolated demo. After changing `DEMO_PASSWORD`, remove the old demo database volume before first startup so existing account hashes are replaced.
++The application applies versioned SQL migrations on startup and inserts synthetic organizations, one demand and one supply batch. Demo accounts are `coord-demo`, `shelter-demo`, `shelter-north-demo`, and `supplier-demo`. The coordinator can select either seeded shelter or any other shelter organization returned by the authorized shelter-list API. The local-only default password is `DemoOnly-Password-123!`. Override it on first database initialization with `DEMO_PASSWORD`. Do not use demo credentials or the Compose database password outside a local isolated demo. After changing `DEMO_PASSWORD`, remove the old demo database volume before first startup so existing account hashes are replaced.
+ 
+ Log in with `POST /reliefmatch/api/auth/login` and a JSON body such as:
+ 
+@@ -34,6 +34,7 @@ All endpoints are under `/reliefmatch/api`.
+ | --- | --- | --- |
+ | POST | `/auth/login` | Create an eight-hour bearer session |
+ | POST | `/auth/logout` | Revoke the current session |
++| GET | `/organizations/shelters` | List selectable shelters for coordinators |
+ | GET, POST | `/demands` | Role-scoped demand list and creation |
+ | GET, POST | `/supplies` | Role-scoped batch list and supplier registration |
+ | POST | `/recommendations/preview` | Globally simulate all open demands using one weight profile |
+@@ -47,12 +48,14 @@ Errors use `{ "code", "message", "requestId" }`. The request ID is per HTTP requ
+ 
+ ## Automated tests
+ 
+-Run `mvn test` for unit tests. This compiles the application and runs the pure recommendation and password tests. Start Docker Desktop and run `./scripts/verify.ps1` in PowerShell for the complete verification workflow. It runs Maven unit tests, starts PostgreSQL and WildFly, runs PostgreSQL schema and constraint tests, JMS container tests, and API end-to-end tests for permissions, recommendation, idempotency, concurrent stock protection, state changes, cancellation, and notification delivery. Integration tests are in `src/test/java` and are tagged `integration`.
++Run `mvn test` for unit tests. This compiles the application and runs the pure recommendation and password tests. Start Docker Desktop and run `./scripts/verify.ps1` in PowerShell for the complete verification workflow. It uses an isolated Compose project and temporary database volume, runs Maven unit tests, starts PostgreSQL and WildFly, runs PostgreSQL schema and constraint tests, JMS container tests, and API end-to-end tests for permissions, recommendation, idempotency, concurrent stock protection, state changes, cancellation, and notification delivery. It then deploys the same WAR as `ROOT.war` and checks the demo root-context readiness route. Integration tests are in `src/test/java` and are tagged `integration`.
+ 
+ Integration results require a working Docker daemon and are not inferred from a successful compile or unit test run. Testcontainers uses isolated disposable PostgreSQL and Artemis containers. End-to-end tests target the Compose application and use unique data per run. If Docker Desktop cannot pull the BuildKit helper image, run `./scripts/verify.ps1 -DockerBuildKit 0` in PowerShell to use the Docker classic builder for the local image build.
+ 
+ For a controlled failed-event review, run `scripts/outbox-recovery.ps1 -ListFailed` from this directory. After checking the allocation and notification state, replay one event with `scripts/outbox-recovery.ps1 -EventId <event-id> -Acknowledge`. The script preserves the event ID and notification idempotency key. See the [message recovery runbook](../docs/第二阶段消息恢复运行手册.md).
+ 
++The coordinator's organization selector is loaded from `/organizations/shelters`. The endpoint is coordinator-only and includes all organizations whose type is `SHELTER`, sorted by display name and ID. Migrations seed two synthetic shelters so both choices are available in the local demo.
++
+ ## Stop services
+ 
+ Run `docker compose down`. This stops the containers and retains the PostgreSQL named volume. `docker compose down -v` deletes the local demo database and its data.
+diff --git a/reliefmatch/docker-compose.yml b/reliefmatch/docker-compose.yml
+index b6ef781..4dfaef1 100644
+--- a/reliefmatch/docker-compose.yml
++++ b/reliefmatch/docker-compose.yml
+@@ -7,7 +7,7 @@ services:
+       POSTGRES_USER: reliefmatch
+       POSTGRES_PASSWORD: ${DB_PASSWORD:-reliefmatch-local-only}
+     ports:
+-      - "127.0.0.1:5432:5432"
++      - "127.0.0.1:${RELIEFMATCH_POSTGRES_PORT:-5432}:5432"
+     volumes:
+       - pgdata:/var/lib/postgresql/data
+     healthcheck:
+@@ -19,17 +19,20 @@ services:
+     build:
+       context: .
+       dockerfile: Dockerfile
++      args:
++        RELIEFMATCH_WAR_SOURCE: ${RELIEFMATCH_WAR_SOURCE:-target/reliefmatch.war}
++        RELIEFMATCH_DEPLOYMENT_NAME: ${RELIEFMATCH_DEPLOYMENT_NAME:-reliefmatch.war}
+     environment:
+       DB_PASSWORD: ${DB_PASSWORD:-reliefmatch-local-only}
+       DEMO_PASSWORD: ${DEMO_PASSWORD:-DemoOnly-Password-123!}
+       BUSINESS_DATE: ${BUSINESS_DATE:-2026-12-14}
+     ports:
+-      - "8080:8080"
++      - "127.0.0.1:${RELIEFMATCH_HTTP_PORT:-8080}:8080"
+     depends_on:
+       postgres:
+         condition: service_healthy
+     healthcheck:
+-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/reliefmatch/api/health/ready || exit 1"]
++      test: ["CMD-SHELL", "curl -fsS http://localhost:8080${RELIEFMATCH_CONTEXT_PATH-/reliefmatch}/api/health/ready || exit 1"]
+       interval: 15s
+       timeout: 5s
+       retries: 20
+diff --git a/reliefmatch/openapi.yaml b/reliefmatch/openapi.yaml
+index f43b47c..b97fedb 100644
+--- a/reliefmatch/openapi.yaml
++++ b/reliefmatch/openapi.yaml
+@@ -10,9 +10,12 @@ info:
+ servers:
+   - url: http://localhost:8080/reliefmatch
+     description: Local Docker Compose server
++  - url: /
++    description: Classroom demo root context
+ tags:
+   - name: Health
+   - name: Authentication
++  - name: Organizations
+   - name: Demands
+   - name: Supplies
+   - name: Recommendations
+@@ -30,6 +33,20 @@ paths:
+             application/json:
+               schema:
+                 $ref: '#/components/schemas/Health'
++  /api/health:
++    get:
++      tags: [Health]
++      security: []
++      summary: Compatibility health check for the existing demo receiver
++      responses:
++        '200':
++          description: PostgreSQL is reachable
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Health'
++        '503':
++          $ref: '#/components/responses/ServiceUnavailable'
+   /api/health/ready:
+     get:
+       tags: [Health]
+@@ -84,6 +101,23 @@ paths:
+                 $ref: '#/components/schemas/UserView'
+         '401':
+           $ref: '#/components/responses/Unauthorized'
++  /api/organizations/shelters:
++    get:
++      tags: [Organizations]
++      summary: List shelter organizations for coordinator demand creation
++      responses:
++        '200':
++          description: Shelters ordered by name and identifier
++          content:
++            application/json:
++              schema:
++                type: array
++                items:
++                  $ref: '#/components/schemas/OrganizationView'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '#/components/responses/Forbidden'
+   /api/demands:
+     get:
+       tags: [Demands]
+@@ -430,6 +464,13 @@ components:
+         username: { type: string }
+         role: { type: string, enum: [SHELTER, SUPPLIER, COORDINATOR] }
+         organizationId: { type: string, nullable: true }
++    OrganizationView:
++      type: object
++      required: [id, name, region]
++      properties:
++        id: { type: string, minLength: 1, maxLength: 80 }
++        name: { type: string, minLength: 1, maxLength: 200 }
++        region: { type: string, minLength: 1, maxLength: 80 }
+     DemandInput:
+       type: object
+       required: [category, unit, quantity, urgency, region]
+diff --git a/reliefmatch/scripts/verify.ps1 b/reliefmatch/scripts/verify.ps1
+index e335562..97c6595 100644
+--- a/reliefmatch/scripts/verify.ps1
++++ b/reliefmatch/scripts/verify.ps1
+@@ -12,20 +12,34 @@ if (-not $mavenCandidates) { throw 'Maven 3.9.9 or later is required.' }
+ $maven = $mavenCandidates | Select-Object -First 1
+ $previousDockerHost = $env:DOCKER_HOST
+ $previousDockerBuildKit = $env:DOCKER_BUILDKIT
++$previousComposeProject = $env:COMPOSE_PROJECT_NAME
++$previousReliefmatchHttpPort = $env:RELIEFMATCH_HTTP_PORT
++$previousReliefmatchPostgresPort = $env:RELIEFMATCH_POSTGRES_PORT
++$previousWarSource = $env:RELIEFMATCH_WAR_SOURCE
++$previousDeploymentName = $env:RELIEFMATCH_DEPLOYMENT_NAME
++$previousContextPath = $env:RELIEFMATCH_CONTEXT_PATH
+ Push-Location $projectRoot
+ try {
+     if ($DockerBuildKit) { $env:DOCKER_BUILDKIT = $DockerBuildKit }
++    $env:COMPOSE_PROJECT_NAME = "reliefmatch-verify-$PID-$(Get-Random)"
++    $env:RELIEFMATCH_HTTP_PORT = '0'
++    $env:RELIEFMATCH_POSTGRES_PORT = '0'
+     & $maven -B clean verify
+     if ($LASTEXITCODE -ne 0) { throw 'Maven build or unit tests failed.' }
+     docker compose up -d --build --wait
+     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose could not start PostgreSQL and WildFly.' }
++    $publishedAddress = (& docker compose port app 8080 | Select-Object -First 1)
++    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the published WildFly port.' }
++    $portMatch = [regex]::Match([string]$publishedAddress, ':(\d+)$')
++    if (-not $portMatch.Success) { throw "Unexpected published WildFly address: $publishedAddress" }
++    $appPort = $portMatch.Groups[1].Value
+     $dockerHost = & docker context inspect --format '{{.Endpoints.docker.Host}}'
+     if ($LASTEXITCODE -ne 0 -or -not $dockerHost) { throw 'Could not resolve the active Docker endpoint.' }
+     if ($env:OS -eq 'Windows_NT' -and $dockerHost.StartsWith('npipe://')) {
+         $dockerHost = 'npipe:////./pipe/docker_engine'
+     }
+     $env:DOCKER_HOST = $dockerHost
+-    & $maven -B -Pintegration-tests verify
++    & $maven -B "-Dreliefmatch.baseUrl=http://127.0.0.1:$appPort" -Pintegration-tests verify
+     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL/JMS/API integration tests failed.' }
+     $reports = Get-ChildItem (Join-Path $projectRoot 'target\failsafe-reports') -Filter 'TEST-*.xml'
+     if (-not $reports) { throw 'No integration test reports were generated.' }
+@@ -34,18 +48,45 @@ try {
+         [xml]$testSuite = Get-Content -LiteralPath $report.FullName
+         $skippedTests += [int]$testSuite.testsuite.skipped
+     }
+-    if ($skippedTests -eq 0) {
+-        Write-Host 'Build, unit tests, and all integration tests passed.'
+-    }
+-    else {
+-        Write-Warning "Build and executed tests passed. $skippedTests integration test(s) were skipped. Review target\failsafe-reports."
+-    }
++    if ($skippedTests -ne 0) { throw "$skippedTests integration test(s) were skipped. Review target\failsafe-reports." }
++    Write-Host 'Build, unit tests, and all integration tests passed with no skips.'
++    $repositoryRoot = Split-Path -Parent $projectRoot
++    $artifactDirectory = Join-Path $repositoryRoot 'target'
++    New-Item -ItemType Directory -Path $artifactDirectory -Force | Out-Null
++    $rootWar = Join-Path $projectRoot 'target\ROOT.war'
++    Copy-Item -LiteralPath (Join-Path $projectRoot 'target\reliefmatch.war') -Destination $rootWar -Force
++    Copy-Item -LiteralPath $rootWar -Destination (Join-Path $artifactDirectory 'ROOT.war') -Force
++    $env:RELIEFMATCH_WAR_SOURCE = 'target/ROOT.war'
++    $env:RELIEFMATCH_DEPLOYMENT_NAME = 'ROOT.war'
++    $env:RELIEFMATCH_CONTEXT_PATH = ''
++    docker compose up -d --build --force-recreate --wait app
++    if ($LASTEXITCODE -ne 0) { throw 'WildFly could not deploy the verified artifact as ROOT.war.' }
++    $publishedAddress = (& docker compose port app 8080 | Select-Object -First 1)
++    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the root-context WildFly port.' }
++    $portMatch = [regex]::Match([string]$publishedAddress, ':(\d+)$')
++    if (-not $portMatch.Success) { throw "Unexpected root-context WildFly address: $publishedAddress" }
++    $appPort = $portMatch.Groups[1].Value
++    $rootHealth = Invoke-RestMethod -Uri "http://127.0.0.1:$appPort/api/health/ready" -TimeoutSec 10
++    if ($rootHealth.status -ne 'UP') { throw 'The root-context deployment health check failed.' }
++    Write-Host 'Verified the exact ROOT.war artifact at the demo root context.'
+ }
+ finally {
+-    docker compose down --remove-orphans
++    docker compose down -v --remove-orphans
+     if ($null -eq $previousDockerHost) { Remove-Item Env:DOCKER_HOST -ErrorAction SilentlyContinue }
+     else { $env:DOCKER_HOST = $previousDockerHost }
+     if ($null -eq $previousDockerBuildKit) { Remove-Item Env:DOCKER_BUILDKIT -ErrorAction SilentlyContinue }
+     else { $env:DOCKER_BUILDKIT = $previousDockerBuildKit }
++    if ($null -eq $previousComposeProject) { Remove-Item Env:COMPOSE_PROJECT_NAME -ErrorAction SilentlyContinue }
++    else { $env:COMPOSE_PROJECT_NAME = $previousComposeProject }
++    if ($null -eq $previousReliefmatchHttpPort) { Remove-Item Env:RELIEFMATCH_HTTP_PORT -ErrorAction SilentlyContinue }
++    else { $env:RELIEFMATCH_HTTP_PORT = $previousReliefmatchHttpPort }
++    if ($null -eq $previousReliefmatchPostgresPort) { Remove-Item Env:RELIEFMATCH_POSTGRES_PORT -ErrorAction SilentlyContinue }
++    else { $env:RELIEFMATCH_POSTGRES_PORT = $previousReliefmatchPostgresPort }
++    if ($null -eq $previousWarSource) { Remove-Item Env:RELIEFMATCH_WAR_SOURCE -ErrorAction SilentlyContinue }
++    else { $env:RELIEFMATCH_WAR_SOURCE = $previousWarSource }
++    if ($null -eq $previousDeploymentName) { Remove-Item Env:RELIEFMATCH_DEPLOYMENT_NAME -ErrorAction SilentlyContinue }
++    else { $env:RELIEFMATCH_DEPLOYMENT_NAME = $previousDeploymentName }
++    if ($null -eq $previousContextPath) { Remove-Item Env:RELIEFMATCH_CONTEXT_PATH -ErrorAction SilentlyContinue }
++    else { $env:RELIEFMATCH_CONTEXT_PATH = $previousContextPath }
+     Pop-Location
+ }
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
+index 93b9127..b6c7058 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
+@@ -13,6 +13,7 @@ import org.reliefmatch.persistence.Database;
+ public class HealthResource {
+     @Inject Database database;
+     @GET @Path("/live") public Health live(){return new Health("UP","live",null);}
++    @GET public Health root(){return ready();}
+     @GET @Path("/ready") public Health ready(){
+         try(var c=database.connection();var q=c.createStatement();var rs=q.executeQuery("SELECT 1")){
+             if(rs.next())return new Health("UP","ready","PostgreSQL connected");
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/OrganizationResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/OrganizationResource.java
+new file mode 100644
+index 0000000..b1e45ea
+--- /dev/null
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/OrganizationResource.java
+@@ -0,0 +1,36 @@
++package org.reliefmatch.api;
++
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.MediaType;
++import org.reliefmatch.domain.OrganizationType;
++import org.reliefmatch.persistence.OrganizationEntity;
++import org.reliefmatch.persistence.OrganizationRepository;
++import org.reliefmatch.security.CurrentUser;
++
++import java.util.List;
++
++@Path("/organizations")
++@Produces(MediaType.APPLICATION_JSON)
++@RequestScoped
++public class OrganizationResource {
++    @Inject CurrentUser currentUser;
++    @Inject OrganizationRepository organizations;
++
++    @GET @Path("/shelters")
++    public List<OrganizationView> shelters(){
++        currentUser.requireCoordinator();
++        return organizations.findByType(OrganizationType.SHELTER).stream()
++                .map(OrganizationResource::view)
++                .toList();
++    }
++
++    private static OrganizationView view(OrganizationEntity organization){
++        return new OrganizationView(organization.id(),organization.name(),organization.region());
++    }
++
++    public record OrganizationView(String id,String name,String region){}
++}
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationRepository.java b/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationRepository.java
+index 57e610c..de19836 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationRepository.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/persistence/OrganizationRepository.java
+@@ -5,6 +5,9 @@ import jakarta.ejb.TransactionAttribute;
+ import jakarta.ejb.TransactionAttributeType;
+ import jakarta.persistence.EntityManager;
+ import jakarta.persistence.PersistenceContext;
++import org.reliefmatch.domain.OrganizationType;
++
++import java.util.List;
+ 
+ @Stateless
+ public class OrganizationRepository {
+@@ -12,4 +15,10 @@ public class OrganizationRepository {
+ 
+     @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+     public OrganizationEntity find(String id){return entityManager.find(OrganizationEntity.class,id);}
++
++    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
++    public List<OrganizationEntity> findByType(OrganizationType type){
++        return entityManager.createQuery("select organization from OrganizationEntity organization where organization.type = :type order by organization.name, organization.id",OrganizationEntity.class)
++                .setParameter("type",type.name()).getResultList();
++    }
+ }
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java b/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
+index 60a7acf..b272374 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/persistence/SchemaInitializer.java
+@@ -20,7 +20,10 @@ public class SchemaInitializer {
+     void initialize() {
+         try (Connection connection = database.connection(); Statement statement = connection.createStatement()) {
+             statement.execute("CREATE TABLE IF NOT EXISTS schema_migration (version INTEGER PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+-            for (Migration migration : List.of(new Migration(1, "/db/migration/V1__schema.sql"), new Migration(2, "/db/migration/V2__seed_demo_data.sql"))) {
++            for (Migration migration : List.of(
++                    new Migration(1, "/db/migration/V1__schema.sql"),
++                    new Migration(2, "/db/migration/V2__seed_demo_data.sql"),
++                    new Migration(3, "/db/migration/V3__seed_second_shelter.sql"))) {
+                 if (applied(connection, migration.version())) continue;
+                 connection.setAutoCommit(false);
+                 try (InputStream stream = getClass().getResourceAsStream(migration.resource())) {
+@@ -48,9 +51,9 @@ public class SchemaInitializer {
+ 
+     private void seedDemoAccounts(Connection connection) throws Exception {
+         String password = System.getenv().getOrDefault("DEMO_PASSWORD", "DemoOnly-Password-123!");
+-        String[] users = {"shelter-demo", "supplier-demo", "coord-demo"};
+-        String[] roles = {"SHELTER", "SUPPLIER", "COORDINATOR"};
+-        String[] organizations = {"shelter-01", "supplier-01", null};
++        String[] users = {"shelter-demo", "shelter-north-demo", "supplier-demo", "coord-demo"};
++        String[] roles = {"SHELTER", "SHELTER", "SUPPLIER", "COORDINATOR"};
++        String[] organizations = {"shelter-01", "shelter-02", "supplier-01", null};
+         try (var insert = connection.prepareStatement("INSERT INTO app_user(id,username,password_hash,role,organization_id,enabled) VALUES (?,?,?,?,?,TRUE) ON CONFLICT(username) DO NOTHING")) {
+             for (int i=0;i<users.length;i++) {
+                 insert.setString(1,users[i]); insert.setString(2,users[i]); insert.setString(3,Passwords.hash(password)); insert.setString(4,roles[i]); insert.setString(5,organizations[i]); insert.addBatch();
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java b/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java
+index 14329bf..a1ed75b 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/security/BasicAuthenticationFilter.java
+@@ -26,7 +26,7 @@ public class BasicAuthenticationFilter implements ContainerRequestFilter {
+     public void filter(ContainerRequestContext request) throws IOException {
+         String path=request.getUriInfo().getPath();
+         while(path.startsWith("/"))path=path.substring(1);
+-        if(path.endsWith("auth/login")||path.endsWith("health/ready")||path.endsWith("health/live")) return;
++        if(path.endsWith("auth/login")||path.endsWith("health")||path.endsWith("health/ready")||path.endsWith("health/live")) return;
+         String header=request.getHeaderString("Authorization");
+         if(header==null||!header.startsWith("Bearer ")){reject(request);return;}
+         try(Connection connection=database.connection();var query=connection.prepareStatement("SELECT u.id,u.username,u.role,u.organization_id FROM auth_session s JOIN app_user u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>now() AND u.enabled")){
+diff --git a/reliefmatch/src/main/resources/db/migration/V3__seed_second_shelter.sql b/reliefmatch/src/main/resources/db/migration/V3__seed_second_shelter.sql
+new file mode 100644
+index 0000000..bc40d9b
+--- /dev/null
++++ b/reliefmatch/src/main/resources/db/migration/V3__seed_second_shelter.sql
+@@ -0,0 +1,3 @@
++INSERT INTO organization(id,name,type,region)
++VALUES ('shelter-02','North Demo Shelter','SHELTER','R2')
++ON CONFLICT(id) DO NOTHING;
+diff --git a/reliefmatch/src/main/webapp/WEB-INF/jboss-web.xml b/reliefmatch/src/main/webapp/WEB-INF/jboss-web.xml
+deleted file mode 100644
+index 37238d0..0000000
+--- a/reliefmatch/src/main/webapp/WEB-INF/jboss-web.xml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-<?xml version="1.0" encoding="UTF-8"?>
+-<jboss-web xmlns="http://www.jboss.com/xml/ns/javaee" version="8.0">
+-  <context-root>/reliefmatch</context-root>
+-</jboss-web>
+diff --git a/reliefmatch/src/main/webapp/app.js b/reliefmatch/src/main/webapp/app.js
+index 607488c..d010b9b 100644
+--- a/reliefmatch/src/main/webapp/app.js
++++ b/reliefmatch/src/main/webapp/app.js
+@@ -9,7 +9,7 @@
+   const categoryUnits = {WATER:'BOX', FOOD:'PACK', BLANKET:'PIECE'};
+   const regionKeys = {R1:'regionR1', R2:'regionR2'};
+   const unitKeys = {BOX:['boxUnit','oneBox','boxQuantity'], PACK:['packUnit','onePack','packQuantity'], PIECE:['pieceUnit','onePiece','pieceQuantity']};
+-  const organizationKeys = {'shelter-01':'demoShelter', 'supplier-01':'demoSupplier'};
++  const organizationKeys = {'shelter-01':'demoShelter', 'shelter-02':'demoNorthShelter', 'supplier-01':'demoSupplier'};
+   const roles = {COORDINATOR:'roleCoordinator', SITE:'roleSite', PROVIDER:'roleProvider'};
+   const navByRole = {
+     COORDINATOR: [['overview','overview','i-grid'],['demands','demands','i-pin'],['recommendations','recommendations','i-spark'],['inventory','inventory','i-box'],['allocations','allocations','i-truck'],['notifications','notifications','i-bell'],['settings','settings','i-settings']],
+@@ -21,7 +21,7 @@
+     urgencyFirst: {api:'URGENCY_FIRST', label:'urgencyFirst', weights:[70,15,15]}
+   };
+   const state = {
+-    user:null, token:null, page:'overview', language:readLanguage(), supplies:[], demands:[], notices:[], allocations:[],
++    user:null, token:null, page:'overview', language:readLanguage(), supplies:[], demands:[], notices:[], allocations:[], organizations:[], organizationsLoaded:false,
+     comparison:null, compareMode:'balanced', pendingAllocation:null, loading:false
+   };
+ 
+@@ -34,7 +34,7 @@
+   const unitName = unit => t((Object.hasOwn(unitKeys, unit) && unitKeys[unit][0]) || 'unknown');
+   const categoryName = category => t(categoryKeys[category] || 'unknown');
+   const regionName = region => t(regionKeys[region] || 'unknown');
+-  const organizationName = id => organizationKeys[id] ? t(organizationKeys[id]) : (id || t('unknown'));
++  const organizationName = id => state.organizations.find(item => item.id === id)?.name || (organizationKeys[id] ? t(organizationKeys[id]) : (id || t('unknown')));
+   const urgencyKey = level => Number(level) === 3 ? 'urgent' : Number(level) === 2 ? 'high' : 'standard';
+   const unreadCount = () => state.notices.filter(notice => !notice.readAt).length;
+   const roleMessage = () => roles[state.user?.role] || roles.COORDINATOR;
+@@ -141,6 +141,8 @@
+     state.supplies = [];
+     state.demands = [];
+     state.allocations = [];
++    state.organizations = [];
++    state.organizationsLoaded = false;
+     state.notices = [];
+     state.comparison = null;
+     state.page = 'overview';
+@@ -185,14 +187,17 @@
+   async function loadWorkspaceData() {
+     const activeUser = state.user;
+     if (!activeUser) return;
+-    const [demands, supplies, allocations, notifications] = await Promise.all([
+-      api('demands'), api('supplies'), api('allocations'), api('notifications')
++    const [demands, supplies, allocations, notifications, organizations] = await Promise.all([
++      api('demands'), api('supplies'), api('allocations'), api('notifications'),
++      activeUser.role === 'COORDINATOR' ? api('organizations/shelters') : Promise.resolve([])
+     ]);
+     if (state.user !== activeUser) return;
+     state.demands = demands.map(normalizeDemand);
+     state.supplies = supplies.map(normalizeSupply);
+     state.allocations = allocations.map(normalizeAllocation);
+     state.notices = notifications.map(normalizeNotification);
++    state.organizations = organizations;
++    state.organizationsLoaded = true;
+     renderChrome();
+     renderNav();
+     renderPage();
+@@ -524,8 +529,10 @@
+     const isCoordinator = state.user.role === 'COORDINATOR';
+     const categories = Object.keys(categoryKeys).map(code => `<option value="${code}">${escapeHtml(categoryName(code))}</option>`).join('');
+     const regions = Object.keys(regionKeys).map(code => `<option value="${code}">${escapeHtml(regionName(code))}</option>`).join('');
+-    const organization = isDemand && isCoordinator ? `<label class="field-label" for="modal-organization">${h('destination')}</label><select class="select-input" id="modal-organization" name="organizationId" required><option value="shelter-01">${h('demoShelter')}</option></select>` : '';
++    const organizationOptions = state.organizations.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(regionName(item.region))}</option>`).join('');
++    const organization = isDemand && isCoordinator ? `<label class="field-label" for="modal-organization">${h('destination')}</label><select class="select-input" id="modal-organization" name="organizationId" required>${organizationOptions || `<option value="" disabled selected>${h('noShelterOrganizations')}</option>`}</select>` : '';
+     showModal(`<h2>${h(isDemand ? 'newDemand' : 'registerBatch')}</h2><form id="modal-form" novalidate>${organization}<label class="field-label" for="modal-category">${h('category')}</label><select class="select-input" id="modal-category" name="category">${categories}</select><div class="form-grid"><div><label class="field-label" for="modal-quantity">${h('quantity')}</label><input class="text-input" id="modal-quantity" name="quantity" type="number" min="1" aria-describedby="modal-quantity-error" required><div class="field-error" id="modal-quantity-error" aria-live="polite"></div></div><div><label class="field-label" for="modal-region">${h('region')}</label><select class="select-input" id="modal-region" name="region">${regions}</select></div></div>${isDemand ? `<div><label class="field-label" for="modal-urgency">${h('urgency')}</label><select class="select-input" id="modal-urgency" name="urgency"><option value="3">${h('urgent')}</option><option value="2">${h('high')}</option><option value="1">${h('standard')}</option></select></div>` : `<label class="field-label" for="modal-expiryDate">${h('expiryDate')}</label><input class="text-input" id="modal-expiryDate" name="expiryDate" type="date" min="${today()}" max="9999-12-31" aria-describedby="modal-expiryDate-error" required><div class="field-error" id="modal-expiryDate-error" aria-live="polite"></div>`}<p class="field-error" id="modal-api-error" aria-live="polite"></p><div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>${h('cancel')}</button><button class="primary-button" type="submit">${h('save')} ${icon('i-arrow')}</button></div></form>`);
++    if (isDemand && isCoordinator && !state.organizations.length) $('button[type="submit"]',$('#modal-form')).disabled = true;
+     $('#modal-form').addEventListener('submit',async event => {
+       event.preventDefault();
+       const form = event.currentTarget;
+@@ -538,6 +545,10 @@
+       }
+       $('#modal-api-error').textContent = '';
+       if (!Number.isInteger(quantityValue) || quantityValue < 1) return fieldError('modal-quantity','invalidQuantity');
++      if (isDemand && isCoordinator && !state.organizations.some(item => item.id === data.organizationId)) {
++        $('#modal-api-error').textContent = t('noShelterOrganizations');
++        return;
++      }
+       if (!isDemand && (!data.expiryDate || data.expiryDate < today())) return fieldError('modal-expiryDate','invalidExpiry');
+       const payload = {
+         ...(isDemand && isCoordinator ? {organizationId:data.organizationId} : {}),
+@@ -576,7 +587,18 @@
+   }
+ 
+   async function handleAction(action, element) {
+-    if (action === 'new-demand') return showForm('demand');
++    if (action === 'new-demand') {
++      if (state.user.role === 'COORDINATOR' && !state.organizationsLoaded) {
++        const activeUser = state.user;
++        try {
++          const organizations = await api('organizations/shelters');
++          if (state.user !== activeUser) return;
++          state.organizations = organizations;
++          state.organizationsLoaded = true;
++        } catch (error) { apiErrorToast(error); return; }
++      }
++      return showForm('demand');
++    }
+     if (action === 'new-supply') return showForm('supply');
+     if (action === 'mark-read') return markAllNotificationsRead();
+     if (action === 'refresh-recommendations') return loadComparison();
+diff --git a/reliefmatch/src/main/webapp/i18n.js b/reliefmatch/src/main/webapp/i18n.js
+index 3a744a6..2cfa78f 100644
+--- a/reliefmatch/src/main/webapp/i18n.js
++++ b/reliefmatch/src/main/webapp/i18n.js
+@@ -22,6 +22,7 @@
+     demoPasswordHint: ["Choose an account, then enter the demo password.", "选择账号后输入演示密码。"],
+     roleCoordinator: ["Coordinator", "协调员"],
+     roleSite: ["Shelter lead", "安置点负责人"],
++    roleNorthSite: ["North shelter lead", "北区安置点负责人"],
+     roleProvider: ["Supply provider", "物资提供方"],
+     roleProviderShort: ["Provider", "物资方"],
+     workspace: ["Workspace", "工作台"],
+@@ -102,6 +103,7 @@
+     allStates: ["All states", "全部状态"],
+     allocation: ["Allocation", "分配编号"],
+     destination: ["Destination", "目的地"],
++    noShelterOrganizations: ["No shelter organizations are available.", "当前没有可选的受助组织。"],
+     quantity: ["Quantity", "数量"],
+     status: ["Status", "状态"],
+     updated: ["Updated", "更新时间"],
+@@ -190,6 +192,7 @@
+     regionR1: ["Region 1", "区域一"],
+     regionR2: ["Region 2", "区域二"],
+     demoShelter: ["Demo Shelter", "演示安置点"],
++    demoNorthShelter: ["North Demo Shelter", "北区演示安置点"],
+     demoSupplier: ["Demo Supply Group", "演示物资组织"],
+     inventoryByCategory: ["Available inventory by category", "各类别可用库存"],
+     coverageActual: ["Demand already covered", "需求已覆盖"],
+diff --git a/reliefmatch/src/main/webapp/index.html b/reliefmatch/src/main/webapp/index.html
+index 84a914f..4cb9bac 100644
+--- a/reliefmatch/src/main/webapp/index.html
++++ b/reliefmatch/src/main/webapp/index.html
+@@ -43,7 +43,7 @@
+           <div class="field-error" aria-live="polite" id="password-error"></div>
+           <button class="primary-button full" id="login-button" type="submit"><span class="spinner" hidden aria-hidden="true"></span><span data-i18n="enterWorkspace">Enter workspace</span></button>
+         </form>
+-        <div class="demo-accounts"><h2 class="demo-title" id="demo-heading" data-i18n="demoAccess">Demo accounts</h2><div class="demo-grid" role="group" aria-labelledby="demo-heading"><button type="button" data-demo-user="coord-demo" data-i18n="roleCoordinator">Coordinator</button><button type="button" data-demo-user="shelter-demo" data-i18n="roleSite">Shelter lead</button><button type="button" data-demo-user="supplier-demo" data-i18n="roleProviderShort">Provider</button></div><p class="muted" data-i18n="demoPasswordHint">Choose an account, then enter the demo password.</p></div>
++        <div class="demo-accounts"><h2 class="demo-title" id="demo-heading" data-i18n="demoAccess">Demo accounts</h2><div class="demo-grid" role="group" aria-labelledby="demo-heading"><button type="button" data-demo-user="coord-demo" data-i18n="roleCoordinator">Coordinator</button><button type="button" data-demo-user="shelter-demo" data-i18n="roleSite">Shelter lead</button><button type="button" data-demo-user="shelter-north-demo" data-i18n="roleNorthSite">North shelter lead</button><button type="button" data-demo-user="supplier-demo" data-i18n="roleProviderShort">Provider</button></div><p class="muted" data-i18n="demoPasswordHint">Choose an account, then enter the demo password.</p></div>
+       </section>
+     </main>
+     <section id="workspace" class="workspace hidden">
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
+index 3eef2ca..8287f44 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java
+@@ -25,10 +25,24 @@ class ApplicationEndToEndIT {
+     @Test void authenticatedBusinessFlowDatabaseConsistencyAndJmsNotifications() throws Exception {
+         HttpResponse<String> ready=send("GET","/health/ready",null,null);
+         assertEquals(200,ready.statusCode(),ready.body());
+-        String coordinator=login("coord-demo"); String shelter=login("shelter-demo"); String supplier=login("supplier-demo");
++        assertEquals(200,send("GET","/health",null,null).statusCode());
++        String coordinator=login("coord-demo"); String shelter=login("shelter-demo"); String northShelter=login("shelter-north-demo"); String supplier=login("supplier-demo");
+         assertEquals(401,send("GET","/demands",null,null).statusCode());
+         String suffix=UUID.randomUUID().toString(); String category="IT_WATER_"+suffix.replace("-","").substring(0,10);
+ 
++        HttpResponse<String> shelters=send("GET","/organizations/shelters",coordinator,null);
++        assertEquals(200,shelters.statusCode(),shelters.body());
++        assertTrue(shelters.body().contains("shelter-01")); assertTrue(shelters.body().contains("shelter-02"));
++        assertFalse(shelters.body().contains("supplier-01"));
++        assertEquals(401,send("GET","/organizations/shelters",null,null).statusCode());
++        assertEquals(403,send("GET","/organizations/shelters",shelter,null).statusCode());
++        assertEquals(403,send("GET","/organizations/shelters",supplier,null).statusCode());
++        String targetCategory="ORG_"+suffix.replace("-","").substring(0,10);
++        JsonObject selectedDemand=postJson("/demands",coordinator,"organizationId","shelter-02","category",targetCategory,"unit","BOX","quantity",2,"urgency",2,"region","R2");
++        String selectedDemandId=selectedDemand.getString("id");
++        assertTrue(send("GET","/demands",northShelter,null).body().contains(selectedDemandId));
++        assertFalse(send("GET","/demands",shelter,null).body().contains(selectedDemandId));
++
+         JsonObject demand=postJson("/demands",coordinator,"organizationId","shelter-01","category",category,"unit","BOX","quantity",10,"urgency",3,"region","R1");
+         String demandId=demand.getString("id");
+         JsonObject batch=postJson("/supplies",supplier,"category",category,"unit","BOX","quantity",8,"expiryDate",LocalDate.of(2026,12,14).plusDays(25).toString(),"region","R2");
+@@ -67,6 +81,7 @@ class ApplicationEndToEndIT {
+ 
+         assertEquals(204,send("POST","/auth/logout",coordinator,null).statusCode());
+         assertEquals(401,send("GET","/auth/me",coordinator,null).statusCode());
++        assertEquals(204,send("POST","/auth/logout",northShelter,null).statusCode());
+     }
+ 
+     private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/api/OpenApiContractTest.java b/reliefmatch/src/test/java/org/reliefmatch/api/OpenApiContractTest.java
+index cbe9ec2..fdded10 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/api/OpenApiContractTest.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/api/OpenApiContractTest.java
+@@ -16,6 +16,9 @@ class OpenApiContractTest {
+         String source = Files.readString(contract, StandardCharsets.UTF_8);
+         assertTrue(source.contains("openapi: 3.0.3"));
+         assertTrue(source.contains("/api/auth/login:"));
++        assertTrue(source.contains("/api/health:"));
++        assertTrue(source.contains("/api/organizations/shelters:"));
++        assertTrue(source.contains("OrganizationView:"));
+         assertTrue(source.contains("/api/demands:"));
+         assertTrue(source.contains("/api/supplies:"));
+         assertTrue(source.contains("/api/recommendations/preview:"));
+diff --git a/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java b/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java
+index 5d4af22..fe0ccf0 100644
+--- a/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java
++++ b/reliefmatch/src/test/java/org/reliefmatch/persistence/PostgresSchemaIT.java
+@@ -17,13 +17,13 @@ class PostgresSchemaIT {
+ 
+     @Test void migrationsAndConstraintsWorkAgainstRealPostgres() throws Exception {
+         try(var connection=DriverManager.getConnection(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword())){
+-            for(String file:new String[]{"/db/migration/V1__schema.sql","/db/migration/V2__seed_demo_data.sql"}){
++            for(String file:new String[]{"/db/migration/V1__schema.sql","/db/migration/V2__seed_demo_data.sql","/db/migration/V3__seed_second_shelter.sql"}){
+                 try(var input=getClass().getResourceAsStream(file);var statement=connection.createStatement()){
+                     assertNotNull(input,file);String source=new String(input.readAllBytes(),StandardCharsets.UTF_8);
+                     for(String sql:source.split(";"))if(!sql.isBlank())statement.execute(sql);
+                 }
+             }
+-            try(var rows=connection.createStatement().executeQuery("SELECT count(*) FROM organization")){assertTrue(rows.next());assertEquals(2,rows.getInt(1));}
++            try(var rows=connection.createStatement().executeQuery("SELECT count(*) FROM organization")){assertTrue(rows.next());assertEquals(3,rows.getInt(1));}
+             assertThrows(java.sql.SQLException.class,()->connection.createStatement().executeUpdate("INSERT INTO demand(id,organization_id,category,unit,total_quantity,allocated_quantity,urgency,region,created_at) VALUES('bad','shelter-01','WATER','BOX',1,0,4,'R1',now())"));
+         }
+     }
+diff --git a/scripts/verify-reliefmatch.sh b/scripts/verify-reliefmatch.sh
+new file mode 100644
+index 0000000..8c17946
+--- /dev/null
++++ b/scripts/verify-reliefmatch.sh
+@@ -0,0 +1,52 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
++cd "$repo_root/reliefmatch"
++export COMPOSE_PROJECT_NAME="reliefmatch-ci-${GITHUB_RUN_ID:-local}-$$"
++export RELIEFMATCH_HTTP_PORT=0
++export RELIEFMATCH_POSTGRES_PORT=0
++
++cleanup() {
++    status=$?
++    if (( status != 0 )); then
++        docker compose logs --tail=100 app postgres >&2 || true
++    fi
++    docker compose down -v --remove-orphans || true
++    exit "$status"
++}
++trap cleanup EXIT
++
++mvn -B clean package
++docker compose up -d --build --wait --wait-timeout 180
++app_port=$(docker compose port app 8080 | sed 's/.*://')
++mvn -B -Dreliefmatch.baseUrl="http://127.0.0.1:${app_port}" -Pintegration-tests verify
++
++python3 - <<'PY'
++from pathlib import Path
++import sys
++import xml.etree.ElementTree as ET
++
++reports = sorted(Path('target/failsafe-reports').glob('TEST-*.xml'))
++if not reports:
++    raise SystemExit('No integration test reports were generated.')
++suites = [ET.parse(report).getroot() for report in reports]
++tests = sum(int(suite.attrib.get('tests', '0')) for suite in suites)
++skipped = sum(int(suite.attrib.get('skipped', '0')) for suite in suites)
++failures = sum(int(suite.attrib.get('failures', '0')) for suite in suites)
++errors = sum(int(suite.attrib.get('errors', '0')) for suite in suites)
++print(f'Integration tests: {tests}, skipped: {skipped}, failures: {failures}, errors: {errors}')
++if skipped or failures or errors:
++    sys.exit('ReliefMatch integration tests must all execute and pass.')
++PY
++
++cp target/reliefmatch.war target/ROOT.war
++mkdir -p ../target
++cp target/ROOT.war ../target/ROOT.war
++export RELIEFMATCH_WAR_SOURCE=target/ROOT.war
++export RELIEFMATCH_DEPLOYMENT_NAME=ROOT.war
++export RELIEFMATCH_CONTEXT_PATH=
++docker compose up -d --build --force-recreate --wait --wait-timeout 180 app
++app_port=$(docker compose port app 8080 | sed 's/.*://')
++curl -fsS "http://127.0.0.1:${app_port}/api/health/ready" |
++    python3 -c "import json,sys; assert json.load(sys.stdin)['status'] == 'UP'"
