@@ -61,6 +61,8 @@ After the merge was pushed, GitHub Actions run `50283931098` reached the Java se
 
 The first integration attempt failed because the new `/api/health` compatibility route was still protected and returned 401. The filter whitelist was corrected and the suite passed. A root-context smoke attempt first used the old randomly published port after container recreation. The script was corrected to read the published port again and then passed.
 
+After the CI portability fix, GitHub Actions run [50305545077](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50305545077) completed successfully. The `verify` job, artifact check and delivery job passed. The delivery step itself was skipped because `RELIEFMATCH_HOST_PREPARED` is not enabled, so no remote host cutover was performed by this run.
+
 ## Delivery state
 
 - Implementation commit: `b644a8b`.
