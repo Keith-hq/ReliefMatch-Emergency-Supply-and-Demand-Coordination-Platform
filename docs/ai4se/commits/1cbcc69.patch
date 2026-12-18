@@ -1,0 +1,78 @@
+commit 1cbcc69071212dd8cb77c606d03a5d3112e6edcd634cb0322d36e878f50c09b4
+subject Fix post-login rendering and use the service date for stock eligibility
+---
+ AI4SE.md                                                   |  6 ++++++
+ reliefmatch/openapi.yaml                                   |  1 +
+ .../src/main/java/org/reliefmatch/api/HealthResource.java  |  8 +++++---
+ scripts/browser/flow.cjs                                   |  3 +++
+ src/main/webapp/app.js                                     | 14 ++++++++------
+ 5 files changed, 23 insertions(+), 9 deletions(-)
+
+diff --git a/AI4SE.md b/AI4SE.md
+index 265ba24..41f293a 100644
+--- a/AI4SE.md
++++ b/AI4SE.md
+@@ -353,0 +354,6 @@
++
++### 2026-12-18｜浏览器业务闭环验证
++
++- **目标与工具**　用户要求解决联调问题。Codex 用 Chromium 按角色操作双语页面，并核对服务器状态和 GitHub Actions。
++- **检查与产出**　登录返回 200 后，概览把已翻译的类别再次作为翻译键，导致工作台停止渲染。[首次 CI](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50231564105) 通过 8 项业务集成测试后也在浏览器步骤超时。修复概览渲染、推荐统计分母、取消状态显示和相同按钮重试的幂等键，并通过就绪接口提供演示业务日期。
++- **验证与决定**　远端重新打包后，两套 WAR 在同一 WildFly 部署成功。公网 Chromium 实测三角色登录、登记需求及物资、语言切换与刷新、权重切换、分配确认、运输、交付、通知已读和退出通过。用户要求暂缓报告，评审与合并由团队负责。实现及快照见下方联调证据索引。
+diff --git a/reliefmatch/openapi.yaml b/reliefmatch/openapi.yaml
+index 4f73082..3fe3d2a 100644
+--- a/reliefmatch/openapi.yaml
++++ b/reliefmatch/openapi.yaml
+@@ -591,0 +592 @@ components:
++        businessDate: { type: string, format: date, nullable: true, description: Effective stock date on readiness checks }
+diff --git a/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java b/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
+index 93b9127..ed291a6 100644
+--- a/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
++++ b/reliefmatch/src/main/java/org/reliefmatch/api/HealthResource.java
+@@ -9,0 +10 @@ import org.reliefmatch.persistence.Database;
++import org.reliefmatch.service.BusinessClock;
+@@ -15 +16,2 @@ public class HealthResource {
+-    @GET @Path("/live") public Health live(){return new Health("UP","live",null);}
++    @Inject BusinessClock clock;
++    @GET @Path("/live") public Health live(){return new Health("UP","live",null,null);}
+@@ -18 +20 @@ public class HealthResource {
+-            if(rs.next())return new Health("UP","ready","PostgreSQL connected");
++            if(rs.next())return new Health("UP","ready","PostgreSQL connected",clock.today().toString());
+@@ -22 +24 @@ public class HealthResource {
+-    public record Health(String status,String check,String database){}
++    public record Health(String status,String check,String database,String businessDate){}
+diff --git a/scripts/browser/flow.cjs b/scripts/browser/flow.cjs
+index 6c5e64e..ea2a361 100644
+--- a/scripts/browser/flow.cjs
++++ b/scripts/browser/flow.cjs
+@@ -16,0 +17 @@ async function run() {
++      console.log('Checking',method,path);
+@@ -29,0 +31 @@ async function run() {
++      await page.waitForLoadState('networkidle');
+@@ -66,0 +69 @@ async function run() {
++    await page.waitForLoadState('networkidle');
+diff --git a/src/main/webapp/app.js b/src/main/webapp/app.js
+index 87f2065..da943f0 100644
+--- a/src/main/webapp/app.js
++++ b/src/main/webapp/app.js
+@@ -5 +5 @@
+-  const today = () => shanghaiDate.format(new Date());
++  const today = () => state.businessDate || shanghaiDate.format(new Date());
+@@ -168 +168 @@
+-      api('demands'), api('supplies'), api('allocations'), api('notifications')
++      api('demands'), api('supplies'), api('allocations'), api('notifications'), api('health/ready')
+@@ -170,0 +171 @@
++    state.businessDate = results[4].value?.businessDate;
+@@ -259 +260 @@
+-    return pageHeader(pageName(),primaryAction) + `<div class="dashboard-grid">${statCard(number(open.length),'openRequests','i-pin',h('urgentOpen',{count:number(urgent.length)}))}${statCard(number(inventory),'unitsReady','i-box',h('depotCountValue',{count:number(depots)}))}${statCard(percent(coverageRate),'overallCoverage','i-spark')}${statCard(number(unreadCount()),'needsAttention','i-bell','','warn')}</div><div class="columns-2"><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('coordinationPulse')}</h2></div><button class="text-button" data-page-link="notifications">${h('viewAll')}</button></div><div class="activity-list">${state.notices.map(n=>`<div class="activity-item"><div class="activity-marker ${n.type==='critical'?'warn':''}">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div class="activity-copy"><strong>${h(n.title)}</strong><p>${noticeBody(n)}</p></div><div class="activity-time">${relativeTime(n.time)}</div></div>`).join('')}</div></section><section class="panel"><div class="panel-header"><h2 class="panel-title">${h('inventoryByCategory')}</h2></div><div class="category-bars">${categoryTotals.map(item=>`<div class="category-bar-row"><span>${h(categoryName(item.category))}</span><div class="mini-progress"><span class="${categoryClass(item.category)}" style="width:${item.available/maxCategoryQuantity*100}%"></span></div><strong>${number(item.available)}</strong></div>`).join('')}</div></section></div>`;
++    return pageHeader(pageName(),primaryAction) + `<div class="dashboard-grid">${statCard(number(open.length),'openRequests','i-pin',h('urgentOpen',{count:number(urgent.length)}))}${statCard(number(inventory),'unitsReady','i-box',h('depotCountValue',{count:number(depots)}))}${statCard(percent(coverageRate),'overallCoverage','i-spark')}${statCard(number(unreadCount()),'needsAttention','i-bell','','warn')}</div><div class="columns-2"><section class="panel"><div class="panel-header"><div><h2 class="panel-title">${h('coordinationPulse')}</h2></div><button class="text-button" data-page-link="notifications">${h('viewAll')}</button></div><div class="activity-list">${state.notices.map(n=>`<div class="activity-item"><div class="activity-marker ${n.type==='critical'?'warn':''}">${icon(n.type==='success'?'i-check':n.type==='critical'?'i-pin':'i-spark')}</div><div class="activity-copy"><strong>${h(n.title)}</strong><p>${noticeBody(n)}</p></div><div class="activity-time">${relativeTime(n.time)}</div></div>`).join('')}</div></section><section class="panel"><div class="panel-header"><h2 class="panel-title">${h('inventoryByCategory')}</h2></div><div class="category-bars">${categoryTotals.map(item=>`<div class="category-bar-row"><span>${escapeHtml(categoryName(item.category))}</span><div class="mini-progress"><span class="${categoryClass(item.category)}" style="width:${item.available/maxCategoryQuantity*100}%"></span></div><strong>${number(item.available)}</strong></div>`).join('')}</div></section></div>`;
+@@ -269 +270 @@
+-    const stats = result.categoryStats.map(item=>`<div class="stat-card"><div class="stat-value">${number(item.suggestedQuantity)} / ${number(item.unmetQuantity)}</div><div class="stat-name">${h('categoryCoverage',{category:categoryName(item.category),unit:unitName(item.unit)})}</div><div class="stat-trend">${h('weightedCoverage',{score:number(item.weightedCoverageScore)})}</div></div>`).join('');
++    const stats = result.categoryStats.map(item=>`<div class="stat-card"><div class="stat-value">${number(item.suggestedQuantity)} / ${number(item.suggestedQuantity + item.unmetQuantity)}</div><div class="stat-name">${h('categoryCoverage',{category:categoryName(item.category),unit:unitName(item.unit)})}</div><div class="stat-trend">${h('weightedCoverage',{score:number(item.weightedCoverageScore)})}</div></div>`).join('');
+@@ -344 +345 @@
+-    showModal(`<div class="modal-eyebrow">${h('allocationRef',{id:allocation.id})}</div><h2>${h('allocationDetailTitle',{category:categoryName(allocation.category),site:organizationName(allocation.destination)})}</h2><p class="muted">${escapeHtml(quantity(allocation.quantity,allocation.unit))} · ${escapeHtml(allocation.demand)}</p><div class="allocation-stepper"><div class="step active"><span>✓</span>${h('confirmed')}</div><div class="step ${allocation.status!=='PENDING'?'active':''}"><span>${allocation.status==='PENDING'?'2':'✓'}</span>${h('inTransit')}</div><div class="step ${allocation.status==='DELIVERED'?'active':''}"><span>3</span>${h('delivered')}</div></div>${update}<div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button>${canUpdate?`<button class="primary-button" id="modal-update-allocation">${h('save')}</button>`:''}</div>`);
++    showModal(`<div class="modal-eyebrow">${h('allocationRef',{id:allocation.id})}</div><h2>${h('allocationDetailTitle',{category:categoryName(allocation.category),site:organizationName(allocation.destination)})}</h2><p class="muted">${escapeHtml(quantity(allocation.quantity,allocation.unit))} · ${escapeHtml(allocation.demand)}</p>${allocation.status==='CANCELLED'?`<p class="status-pill danger">${h('cancelled')}</p>`:`<div class="allocation-stepper"><div class="step active"><span>✓</span>${h('confirmed')}</div><div class="step ${allocation.status!=='PENDING'?'active':''}"><span>${allocation.status==='PENDING'?'2':'✓'}</span>${h('inTransit')}</div><div class="step ${allocation.status==='DELIVERED'?'active':''}"><span>3</span>${h('delivered')}</div></div>`}${update}<div class="modal-actions"><button class="secondary-button" data-close-modal>${h('close')}</button>${canUpdate?`<button class="primary-button" id="modal-update-allocation">${h('save')}</button>`:''}</div>`);
+@@ -411 +412,2 @@
+-      const payload = {idempotencyKey:crypto.randomUUID(),demandId,supplyBatchId:supplyId,quantity:Number(amount)};
++      const key = element.dataset.requestKey ||= crypto.randomUUID();
++      const payload = {idempotencyKey:key,demandId,supplyBatchId:supplyId,quantity:Number(amount)};

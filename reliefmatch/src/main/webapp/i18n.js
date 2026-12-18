@@ -85,7 +85,7 @@
     matchFor: ["{id} · {category} for {site}", "{id} · {site}的{category}需求"],
     inTransit: ["In transit", "运输中"],
     delivered: ["Delivered", "已送达"],
-    pendingReview: ["Pending review", "待审核"],
+    pendingReview: ["Pending delivery", "待交付"],
     cancelled: ["Cancelled", "已取消"],
     recommended: ["Recommended", "建议数量"],
     explainScore: ["Why this score", "评分说明"],

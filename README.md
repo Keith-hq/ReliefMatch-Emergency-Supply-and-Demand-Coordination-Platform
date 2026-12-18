@@ -10,7 +10,7 @@ The full application and its canonical bilingual console are in [`reliefmatch/`]
 
 The root Maven project is retained as the first-stage inventory API. CI and the demo release now build and test `reliefmatch/`. The tested second-stage WAR is passed to the existing receiver as `ROOT.war`, while the WAR itself selects its context from its deployment filename. The root service remains available for local first-stage work and is no longer the public demo release target.
 
-## Run locally
+## Run the first-stage inventory API locally
 
 Use Docker Engine with BuildKit and Compose v2, a POSIX shell and OpenSSL. From the repository root run
 
@@ -65,7 +65,7 @@ await post('auth/logout', {})
 ## Verification
 
 To add interface copy, add both English and Simplified Chinese to the same entry in
-[`i18n.js`](src/main/webapp/i18n.js). Reference the key with `data-i18n` in static HTML,
+[`i18n.js`](reliefmatch/src/main/webapp/i18n.js). Reference the key with `data-i18n` in static HTML,
 `t(key, params)` for plain text or `h(key, params)` in an HTML template. Put a whole
 sentence in the catalog and use matching placeholders in both languages. Use `Intl`
 for dates and numbers. Account names and identifiers are displayed as entered.
@@ -79,7 +79,7 @@ Run `mvn clean verify` with Java 21 and Maven 3.9.9 for JUnit tests and the WAR.
 
 The root script uses a separate Compose project, an ephemeral loopback port and disposable volumes for first-stage API diagnostics. GitHub Actions uses `scripts/verify-reliefmatch.sh` for the active second-stage application.
 
-## Demo checklist
+## First-stage inventory checklist
 
 1. Build the images while online. Run `docker compose ps` and confirm that both services are healthy. Open `/openapi?format=JSON` to check the API and inspect the registration example.
 2. Register a batch as `provider`. Record its ID. Check that `partner` sees only its own stock and `coordinator` can read the registered batch. Show the `403` for a write by the coordinator.
@@ -90,24 +90,8 @@ The root script uses a separate Compose project, an ephemeral loopback port and 
 
 ## Classroom deployment
 
-The demo serves Swagger UI at `/docs/` and the API on the same HTTPS origin. Ask the operator for the address and a demo account. Use simulated data. Sign out and refresh the page after testing to clear the request editor.
+The [coordination application](reliefmatch/README.md) serves the demo at `/`, with bearer-authenticated requests under `/api`, readiness at `/api/health/ready` and its OpenAPI contract at `/openapi.yaml`. The demo gateway also serves Swagger UI at `/docs/`. Local Compose uses `/reliefmatch/` and `/reliefmatch/api`. The first-stage inventory accounts apply only to the separate local project.
 
-GitHub Actions runs the full `reliefmatch/` build, unit tests, Compose API/JMS checks and PostgreSQL/Artemis integration tests. It exports the tested `reliefmatch.war` bytes as `ROOT.war` for the existing receiver protocol. Pull requests exercise artifact delivery through download and archive validation. On a push to `master`, `RELIEFMATCH_DEPLOY_ENABLED=true` starts the online preparation and delivery jobs. The preparation job uses the separate host administration key in `RELIEFMATCH_PRECONFIGURE_KEY`. The gateway uses the forced artifact relay key in `RELIEFMATCH_DEPLOY_KEY`. Both jobs use the pinned host entry in `RELIEFMATCH_KNOWN_HOST`.
+GitHub Actions runs `bash scripts/verify-reliefmatch.sh` with Chromium checks enabled. It exercises the API, JMS, database constraints, both deployment contexts, browser workflows and a container restart, then reconciles all allocation counters. Every pull request checks the downloaded `ROOT.war`. Only a verified `master` push with `RELIEFMATCH_DEPLOY_ENABLED=true` can forward it. Local development and pull request checks need no deployment credentials.
 
-The gateway runs [the forced relay command](deploy/demo/delivery.py) with `relay` and forwards the package through a private SSH connection. The application host runs the same script with `receive` in its private service directory. Copy [the systemd unit](deploy/demo/reliefmatch-receiver.service) to `/var/lib/reliefmatch-ci/reliefmatch-receiver.service` on the host so the loopback receiver stays available across SSH sessions and machine restarts. With the deployment account and directory shown in the unit, install and start it with:
-
-```sh
-sudo install -o root -g root -m 0644 /var/lib/reliefmatch-ci/reliefmatch-receiver.service /etc/systemd/system/reliefmatch-receiver.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now reliefmatch-receiver.service
-sudo systemctl status reliefmatch-receiver.service
-sudo ss -ltnp 'sport = :28764'
-```
-
-If the deploy job reports `ConnectionRefusedError` for `127.0.0.1:28764`, check `sudo systemctl status reliefmatch-receiver.service` and `sudo journalctl -u reliefmatch-receiver.service -n 100`. The receiver must be active on the same host where the forced SSH command runs. It verifies the public GitHub run, successful `verify` job, current branch tip and artifact SHA-256. It retains the previous WAR and restores it if deployment or health checks fail. Sign in again after a release. To pause deliveries, set the variable to `false`. To retry a failed delivery, rerun the failed job for the current `master` while its artifact is available.
-
-The ReliefMatch WAR has no fixed context root. The local Compose file names it `reliefmatch.war`, which serves `/reliefmatch/`. The current demo receiver names the same tested bytes `ROOT.war`, which serves the console at `/`. The health API retains `/api/health` for the receiver's first rollout check and exposes `/api/health/ready` for database readiness.
-
-The demo host runs Java 21 and WildFly 38.0.1.Final. The `preconfigure` job runs after the verified build on a `master` push and executes [the idempotent online preparation script](deploy/prepare-online.sh) through the pinned deployment host. It prepares the isolated `reliefmatch_v2` schema, adds the two ReliefMatch data sources and `ReliefMatchEvents` queue when absent, reloads WildFly when resources change, and waits for root-context readiness. The script uses `DB_PASSWORD` from the WildFly service environment or an available local database administrator path. The artifact relay key cannot open a shell, so host administration must use the separate `RELIEFMATCH_PRECONFIGURE_KEY`. The delivery step runs only after this preconfiguration succeeds, so a missing schema or WildFly resource blocks the WAR cutover. The equivalent resources for a fresh host remain in [deploy/wildfly.cli](deploy/wildfly.cli) and [deploy/init.sql](deploy/init.sql). This keeps the existing first-stage tables in `public` while the second-stage migrations use `reliefmatch_v2`.
-
-Run `python3 -m unittest discover -s deploy/demo -v` to test the delivery checks and simulated rollback. The GitHub Actions workflow also checks the ReliefMatch artifact and health route.
+The two repository secrets are `RELIEFMATCH_DEPLOY_KEY` (restricted to artifact relay) and `RELIEFMATCH_KNOWN_HOST` (pinned gateway host key). The application host checks local WildFly pools, database connectivity, schema readiness and the JMS queue before switching the WAR. See [host operations](deploy/demo/README.md) for provisioning, recovery and rollback. Run `python3 -m unittest discover -s deploy/demo -v` to exercise delivery checks without SSH access.

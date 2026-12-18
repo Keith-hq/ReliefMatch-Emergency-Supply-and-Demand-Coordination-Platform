@@ -1,9 +1,10 @@
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import call, patch, Mock
 
 import delivery
 
@@ -42,35 +43,84 @@ class DeliveryTest(unittest.TestCase):
             with self.subTest(field=field), patch.dict(item, {field: value}), self.assertRaises(ValueError):
                 delivery.verify('123', self.package)
 
-    def test_healthy_accepts_reliefmatch_and_legacy_rollback_routes(self):
-        with patch.object(delivery, 'endpoint_healthy', side_effect=[True]) as probe:
-            self.assertTrue(delivery.healthy())
-            probe.assert_called_once_with(delivery.RELIEFMATCH_HEALTH)
-        with patch.object(delivery, 'endpoint_healthy', side_effect=[False, True]) as probe:
-            self.assertTrue(delivery.healthy())
-            probe.assert_has_calls([call(delivery.RELIEFMATCH_HEALTH), call(delivery.LEGACY_HEALTH)])
+    @patch.dict(os.environ, JBOSS_HOME='/opt/wildfly', PGPORT='5432')
+    @patch.object(delivery.subprocess, 'run')
+    def test_resource_checks(self, run):
+        url = 'jdbc:postgresql://127.0.0.1:5432/coordination'
+        values = ['java:jboss/datasources/ReliefMatchDS', False, url, [True],
+                  'java:jboss/datasources/ReliefMatchJpaDS', True, url, [True],
+                  ['java:/jms/queue/ReliefMatchEvents'], True, False]
+        steps = {f'step-{i}': dict(outcome='success', result=v) for i, v in enumerate(values, 1)}
+        def response():
+            return Mock(stdout=json.dumps(dict(outcome='success', result=steps)))
+        run.return_value = response()
+        delivery.check_host()
+        self.assertIn('--controller=127.0.0.1:30673', run.call_args.args[0])
+        for i, step in steps.items():
+            with self.subTest(step=i), patch.dict(step, result=None), self.assertRaises(RuntimeError):
+                run.return_value = response()
+                delivery.check_host()
 
-    @patch.object(delivery, 'healthy', return_value=True)
-    @patch.object(delivery, 'activate')
-    def test_rollback_then_success(self, activate, _health):
+    @patch.object(delivery, 'build_opener')
+    def test_only_business_readiness_is_accepted(self, opener):
+        response = opener.return_value.open.return_value.__enter__.return_value
+        for body, accepted in [({'status':'UP'}, False), ({'status':'UP','check':'live'}, False),
+                               ({'status':'UP','check':'ready'}, True), (None, False)]:
+            response.read.return_value = json.dumps(body)
+            self.assertEqual(delivery.healthy(), accepted)
+        self.assertTrue(opener.return_value.open.call_args.args[0].endswith('/api/health/ready'))
+
+    def baseline(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(directory.name)
         delivery.RELEASES.mkdir()
-        previous = delivery.RELEASES / ('a' * 64 + '.war')
+        delivery.DEPLOYMENTS.mkdir(parents=True)
+        previous = delivery.RELEASES / (hashlib.sha256(b'previous').hexdigest() + '.war')
         previous.write_bytes(b'previous')
         delivery.CURRENT.symlink_to(previous)
+        (delivery.DEPLOYMENTS / 'ROOT.war').write_bytes(previous.read_bytes())
+        return previous
+
+    @patch.object(delivery, 'healthy', return_value=True)
+    @patch.object(delivery, 'check_host')
+    @patch.object(delivery, 'activate')
+    def test_preflight_failures_leave_live_files_untouched(self, activate, check, health):
+        previous = self.baseline()
+        check.side_effect = RuntimeError('queue paused')
+        with self.assertRaises(RuntimeError):
+            delivery.install(self.digest, self.package)
+        check.side_effect = None
+        health.return_value = False
+        with self.assertRaises(RuntimeError):
+            delivery.install(self.digest, self.package)
+        health.return_value = True
+        with self.assertRaises(ValueError):
+            delivery.install(self.digest, b'altered')
+        (delivery.DEPLOYMENTS / 'reliefmatch.war').touch()
+        with self.assertRaises(RuntimeError):
+            delivery.install(self.digest, self.package)
+        self.assertEqual(list(delivery.RELEASES.iterdir()), [previous])
+        self.assertEqual(delivery.CURRENT.resolve(), previous.resolve())
+        activate.assert_not_called()
+
+    @patch.object(delivery, 'check_host')
+    @patch.object(delivery, 'healthy', return_value=True)
+    @patch.object(delivery, 'activate')
+    def test_rollback_then_success(self, activate, _health, _check):
+        previous = self.baseline()
         activate.side_effect = [RuntimeError('startup failed'), None]
         with self.assertRaises(RuntimeError):
             delivery.install(self.digest, self.package)
         self.assertEqual(activate.call_args.args, (previous.resolve(),))
-        self.assertEqual(activate.call_args_list[0], call(delivery.RELEASES / (self.digest + '.war'), require_reliefmatch=True))
+        self.assertEqual(activate.call_args_list[0], call(delivery.RELEASES / (self.digest + '.war')))
         self.assertEqual(delivery.CURRENT.read_bytes(), b'previous')
         activate.side_effect = None
         delivery.install(self.digest, self.package)
         self.assertEqual(delivery.CURRENT.read_bytes(), self.package)
-        self.assertEqual(activate.call_args_list[2], call(delivery.RELEASES / (self.digest + '.war'), require_reliefmatch=True))
+        self.assertEqual(activate.call_args_list[2], call(delivery.RELEASES / (self.digest + '.war')))
         self.assertTrue(previous.is_file())
+        (delivery.DEPLOYMENTS / 'ROOT.war').write_bytes(self.package)
         delivery.install(self.digest, self.package)
         self.assertEqual(activate.call_count, 3)

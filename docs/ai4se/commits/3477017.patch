@@ -1,0 +1,219 @@
+commit 347701742fc10d999b2df82a454396702ff5b8cacc680cf33f5298b77fde0186
+subject Restore isolated demo sessions and reconcile persisted allocations after restart
+---
+ .gitignore                     |  5 +++++
+ AI4SE.md                       |  7 +++++++
+ deploy/demo/ensure.sh          | 10 ++++++++++
+ deploy/demo/guard.sh           | 18 ++++++++++++++++++
+ deploy/demo/link.sh            | 16 ++++++++++++++++
+ deploy/demo/receiver.sh        | 10 ++++++++++
+ deploy/demo/resume.sh          | 14 ++++++++++++++
+ deploy/demo/run.sh             | 29 +++++++++++++++++++++++++++++
+ scripts/browser/flow.cjs       |  3 ++-
+ scripts/check-coordination.sql | 19 +++++++++++++++++++
+ scripts/integration.sh         | 10 +++++++++-
+ 11 files changed, 139 insertions(+), 2 deletions(-)
+
+diff --git a/.gitignore b/.gitignore
+index fad8ee1..e367e00 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -8,0 +9,5 @@ node_modules/
++
++# Private native deployment settings
++gateway.env
++gateway_key
++pinned_host
+diff --git a/AI4SE.md b/AI4SE.md
+index 41f293a..c6d4220 100644
+--- a/AI4SE.md
++++ b/AI4SE.md
+@@ -359,0 +360,7 @@
++
++### 2026-12-18｜用户态服务恢复与库存对账
++
++- **阶段与目标**　测试与评审、交付。按用户指定的主机分工，在受限环境中恢复进程并核实数据持久性。
++- **检查与产出**　Codex 在原数据库进程的文件描述符中确认了继承的运行锁。已在启动 PostgreSQL 和 WildFly 时关闭父进程的锁描述符，检查进程身份，为应用、连接和发布接收器建立专用 tmux 监护会话，并配置用户 Bash 启动检查。`scripts/check-coordination.sql` 按有效分配核对批次消耗和需求分配量。
++- **验证与决定**　关闭接收器会话后 7 秒自动恢复。停止项目的全部会话、Java 服务和数据库后，用户 Bash 启动触发恢复，7 秒后公网就绪。3 条需求、3 个批次、2 笔交付和 6 条通知均保留，库存、需求差异各为零。关闭和重启仅限项目服务。平台休眠后仍依赖环境唤醒及启动钩子执行。团队评审待完成。
++- **证据**　`deploy/demo/*.sh`、`scripts/check-coordination.sql`、`scripts/integration.sh`，提交和验证记录见联调证据索引。
+diff --git a/deploy/demo/ensure.sh b/deploy/demo/ensure.sh
+new file mode 100755
+index 0000000..7722240
+--- /dev/null
++++ b/deploy/demo/ensure.sh
+@@ -0,0 +1,10 @@
++#!/usr/bin/env bash
++# User-service entry point for a host with tmux and no service manager.
++set -eu
++cd "$(dirname "$0")"
++umask 077
++unset TMUX
++[[ ! -f maintenance ]] || exit 0
++if ! tmux -L reliefmatch has-session -t "=guard" 2>/dev/null; then
++    tmux -L reliefmatch new-session -d -s guard "bash guard.sh"
++fi
+diff --git a/deploy/demo/guard.sh b/deploy/demo/guard.sh
+new file mode 100755
+index 0000000..b378cf3
+--- /dev/null
++++ b/deploy/demo/guard.sh
+@@ -0,0 +1,18 @@
++#!/bin/bash
++set -eu
++cd "$(dirname "$0")"
++umask 077
++unset TMUX
++start_session() {
++    if ! tmux -L reliefmatch has-session -t "=$1" 2>/dev/null; then
++        tmux -L reliefmatch new-session -d -s "$1" "bash $2" || true
++    fi
++}
++while true; do
++    if [ ! -f maintenance ]; then
++        start_session app run.sh
++        start_session delivery receiver.sh
++        start_session link link.sh
++    fi
++    sleep 10
++done
+diff --git a/deploy/demo/link.sh b/deploy/demo/link.sh
+new file mode 100755
+index 0000000..4de81b6
+--- /dev/null
++++ b/deploy/demo/link.sh
+@@ -0,0 +1,16 @@
++#!/usr/bin/env bash
++set -eu
++cd "$(dirname "$0")"
++umask 077
++. ./gateway.env
++exec 9>link.lock
++flock -n 9 || exit 1
++while true; do
++    if [[ -s link.log && $(stat -c %s link.log) -gt 262144 ]]; then mv link.log link.log.old; fi
++    ssh -NT -F /dev/null -i "$PWD/gateway_key" -o UserKnownHostsFile="$PWD/pinned_host" \
++        -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes \
++        -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=15 \
++        -R "$GATEWAY_BIND:28763:127.0.0.1:28763" -R 127.0.0.1:28764:127.0.0.1:28764 \
++        "reliefmatch-link@$GATEWAY_HOST" 9>&- >>link.log 2>&1 || true
++    sleep 12 9>&-
++done
+diff --git a/deploy/demo/receiver.sh b/deploy/demo/receiver.sh
+new file mode 100755
+index 0000000..da8c3e6
+--- /dev/null
++++ b/deploy/demo/receiver.sh
+@@ -0,0 +1,10 @@
++#!/usr/bin/env bash
++set -eu
++cd "$(dirname "$0")"
++umask 077
++exec 9>receiver.lock
++flock -n 9 || exit 1
++while true; do
++    python3 -I delivery.py receive 9>&- >>delivery.log 2>&1 || true
++    sleep 15 9>&-
++done
+diff --git a/deploy/demo/resume.sh b/deploy/demo/resume.sh
+new file mode 100755
+index 0000000..2260f26
+--- /dev/null
++++ b/deploy/demo/resume.sh
+@@ -0,0 +1,14 @@
++#!/usr/bin/env bash
++set -eu
++cd "$(dirname "$0")"
++bash ensure.sh
++for attempt in {1..55}; do
++    if curl --noproxy '*' -fsS --max-time 4 http://127.0.0.1:28763/api/health 2>/dev/null &&
++       curl --noproxy '*' -fsS --max-time 4 http://127.0.0.1:28763/reliefmatch/api/health/ready 2>/dev/null; then
++        echo
++        tmux -L reliefmatch list-sessions
++        exit 0
++    fi
++    sleep 3
++done
++exit 1
+diff --git a/deploy/demo/run.sh b/deploy/demo/run.sh
+new file mode 100755
+index 0000000..d77d6d6
+--- /dev/null
++++ b/deploy/demo/run.sh
+@@ -0,0 +1,29 @@
++#!/usr/bin/env bash
++# Native, user-owned classroom installation. env.sh sets the runtime paths and ports.
++set -eu
++cd "$(dirname "$0")"
++umask 077
++. ./env.sh
++. ./.env
++: "${DB_PASSWORD:?}" "${BUSINESS_DB_PASSWORD:?}" "${DEMO_PASSWORD:?}"
++export DB_PASSWORD BUSINESS_DB_PASSWORD DEMO_PASSWORD BUSINESS_DATE
++export SHELTER_DEMO_PASSWORD SUPPLIER_DEMO_PASSWORD COORDINATOR_DEMO_PASSWORD
++exec 8>runtime.lock
++flock -n 8 || exit 1
++while true; do
++    if ! pg_ctl status >/dev/null; then
++        pg_ctl -l "$BASE/postgres.log" -o "-p $PGPORT -h 127.0.0.1 -k $BASE -c shared_buffers=48MB -c max_connections=40" \
++            start 8>&- || { sleep 20; continue; }
++    fi
++    pid=$(cat server.pid 2>/dev/null || true)
++    # A recycled PID is insufficient evidence that the wrapper survived a host restart.
++    if ! [[ $pid =~ ^[0-9]+$ ]] || ! grep -aFq "$JBOSS_HOME/bin/standalone.sh" "/proc/$pid/cmdline" 2>/dev/null; then
++        if ! pgrep -u "$(id -u)" -f "^$JAVA_HOME/bin/java .*$JBOSS_HOME/jboss-modules.jar" >/dev/null; then
++            [[ ! -f server.log ]] || mv server.log server.log.old
++            "$JBOSS_HOME/bin/standalone.sh" -c standalone-full.xml -b 127.0.0.1 -bmanagement 127.0.0.1 \
++                -Djboss.socket.binding.port-offset=$((APP_PORT-8080)) >server.log 2>&1 8>&- &
++            echo $! >server.pid
++        fi
++    fi
++    sleep 12 8>&-
++done
+diff --git a/scripts/browser/flow.cjs b/scripts/browser/flow.cjs
+index ea2a361..387b214 100644
+--- a/scripts/browser/flow.cjs
++++ b/scripts/browser/flow.cjs
+@@ -26 +26,2 @@ async function run() {
+-      const secret = process.env[role.toUpperCase() + '_DEMO_PASSWORD'] || process.env.DEMO_PASSWORD;
++      const prefix = role === 'coord' ? 'COORDINATOR' : role.toUpperCase();
++      const secret = process.env[prefix + '_DEMO_PASSWORD'] || process.env.DEMO_PASSWORD;
+diff --git a/scripts/check-coordination.sql b/scripts/check-coordination.sql
+new file mode 100644
+index 0000000..ac4ba95
+--- /dev/null
++++ b/scripts/check-coordination.sql
+@@ -0,0 +1,19 @@
++-- Compare the persisted counters with allocations in one read-only snapshot.
++-- A cancelled allocation releases both its batch quantity and its demand share.
++WITH active AS (
++    SELECT demand_id, supply_batch_id, quantity
++    FROM allocation WHERE status <> 'CANCELLED'
++), used AS (
++    SELECT supply_batch_id, sum(quantity) AS units FROM active GROUP BY supply_batch_id
++), assigned AS (
++    SELECT demand_id, sum(quantity) AS units FROM active GROUP BY demand_id
++)
++SELECT 'supply' AS kind, b.id, b.initial_quantity - b.remaining_quantity AS stored,
++       coalesce(u.units, 0) AS expected
++FROM supply_batch b LEFT JOIN used u ON b.id = u.supply_batch_id
++WHERE b.initial_quantity - b.remaining_quantity <> coalesce(u.units, 0)
++UNION ALL
++SELECT 'demand', d.id, d.allocated_quantity, coalesce(a.units, 0)
++FROM demand d LEFT JOIN assigned a ON d.id = a.demand_id
++WHERE d.allocated_quantity <> coalesce(a.units, 0)
++ORDER BY kind, id;
+diff --git a/scripts/integration.sh b/scripts/integration.sh
+index e319fd3..e6b8d59 100755
+--- a/scripts/integration.sh
++++ b/scripts/integration.sh
+@@ -50 +50,9 @@ echo 'PASS delivered allocations survived container recreation'
+-# Export the exact application that survived the restart check.
++differences=$(docker compose exec -T business-db psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d coordination \
++    < scripts/check-coordination.sql)
++if [[ -n "$differences" ]]; then
++    printf 'Inventory or demand imbalance (type, ID, stored, expected)\n%s\n' "$differences" >&2
++    exit 1
++fi
++echo 'PASS batch and demand counters match all active allocations'
++
++# Export the applications that survived the restart check.

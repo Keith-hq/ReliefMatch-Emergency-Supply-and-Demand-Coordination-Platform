@@ -40,6 +40,7 @@
   const roleMessage = () => roles[state.user?.role] || roles.COORDINATOR;
   const userName = () => state.user?.role === 'COORDINATOR' ? t('coordinatorName') : (state.user?.username || '');
   const today = () => {
+    if (state.businessDate) return state.businessDate;
     const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
     const values = Object.fromEntries(parts.map(part => [part.type,part.value]));
     return `${values.year}-${values.month}-${values.day}`;
@@ -187,16 +188,18 @@
   async function loadWorkspaceData() {
     const activeUser = state.user;
     if (!activeUser) return;
-    const [demands, supplies, allocations, notifications, organizations] = await Promise.all([
+    const [demands, supplies, allocations, notifications, organizations, health] = await Promise.all([
       api('demands'), api('supplies'), api('allocations'), api('notifications'),
-      activeUser.role === 'COORDINATOR' ? api('organizations/shelters') : Promise.resolve([])
+      activeUser.role === 'COORDINATOR' ? api('organizations/shelters') : Promise.resolve([]),
+      api('health/ready')
     ]);
     if (state.user !== activeUser) return;
+    state.businessDate = health.businessDate;
+    state.organizations = organizations;
     state.demands = demands.map(normalizeDemand);
     state.supplies = supplies.map(normalizeSupply);
     state.allocations = allocations.map(normalizeAllocation);
     state.notices = notifications.map(normalizeNotification);
-    state.organizations = organizations;
     state.organizationsLoaded = true;
     renderChrome();
     renderNav();
@@ -496,7 +499,7 @@
 
   async function submitAllocation(event) {
     event.preventDefault();
-    const form = event.currentTarget;
+    const form = event.target;
     const quantityValue = Number($('#allocation-quantity',form).value);
     const pending = state.pendingAllocation;
     if (!pending || !Number.isInteger(quantityValue) || quantityValue < 1 || quantityValue > pending.quantity) return;
@@ -516,10 +519,10 @@
     }
   }
 
-  function fieldError(id, key) {
+  function fieldError(id, key, params) {
     const input = document.getElementById(id);
     const message = document.getElementById(input.getAttribute('aria-describedby'));
-    if (message) message.textContent = t(key);
+    if (message) message.textContent = t(key, params);
     input.setAttribute('aria-invalid','true');
     input.focus();
   }
@@ -549,7 +552,7 @@
         $('#modal-api-error').textContent = t('noShelterOrganizations');
         return;
       }
-      if (!isDemand && (!data.expiryDate || data.expiryDate < today())) return fieldError('modal-expiryDate','invalidExpiry');
+      if (!isDemand && (!data.expiryDate || data.expiryDate < today())) return fieldError('modal-expiryDate','invalidExpiry',{date:today()});
       const payload = {
         ...(isDemand && isCoordinator ? {organizationId:data.organizationId} : {}),
         category:data.category,unit:categoryUnits[data.category],quantity:quantityValue,region:data.region,

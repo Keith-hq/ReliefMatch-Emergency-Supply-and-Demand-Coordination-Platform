@@ -16,7 +16,7 @@ From this directory first run `mvn -B clean package`, then run `docker compose u
 
 The browser application uses the bilingual coordination console from the first-stage project. English and Simplified Chinese are available from Settings. The console calls this application's bearer-token API for login, role-scoped data, recommendations, allocation updates, and notification read status. No page action substitutes local demo data for a server response.
 
-The application applies versioned SQL migrations on startup and inserts synthetic organizations, one demand and one supply batch. Demo accounts are `coord-demo`, `shelter-demo`, `shelter-north-demo`, and `supplier-demo`. The coordinator can select either seeded shelter or any other shelter organization returned by the authorized shelter-list API. The local-only default password is `DemoOnly-Password-123!`. Override it on first database initialization with `DEMO_PASSWORD`. Do not use demo credentials or the Compose database password outside a local isolated demo. After changing `DEMO_PASSWORD`, remove the old demo database volume before first startup so existing account hashes are replaced.
+The application applies versioned SQL migrations on startup and inserts synthetic organizations, one demand and one supply batch. Demo accounts are `coord-demo`, `shelter-demo`, `shelter-north-demo`, and `supplier-demo`. The coordinator can select either seeded shelter or any other shelter organization returned by the authorized shelter-list API. The local-only default password is `DemoOnly-Password-123!`. Override it on first database initialization with `DEMO_PASSWORD`. Do not use demo credentials or the Compose database password outside a local isolated demo. The native demo can set `SHELTER_DEMO_PASSWORD`, `SUPPLIER_DEMO_PASSWORD` and `COORDINATOR_DEMO_PASSWORD` for role-specific credentials. Both shelter accounts use the shelter setting on first creation. Existing account hashes are preserved across deployments.
 
 Log in with `POST /reliefmatch/api/auth/login` and a JSON body such as:
 
@@ -28,7 +28,7 @@ Use the returned `accessToken` as `Authorization: Bearer <token>`. Tokens are ra
 
 ## Core API
 
-All endpoints are under `/reliefmatch/api`.
+Local Compose serves these endpoints under `/reliefmatch/api`. The HTTPS demo serves them under `/api`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |

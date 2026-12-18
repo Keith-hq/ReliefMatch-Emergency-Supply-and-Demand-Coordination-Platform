@@ -27,7 +27,13 @@ jobs:
           node --check reliefmatch/src/main/webapp/app.js
           node --check reliefmatch/src/main/webapp/i18n.js
           node --test scripts/check-i18n.mjs
-      - name: Build, test and exercise the ReliefMatch Compose stack
+      - name: Prepare Chromium checks
+        run: |
+          npm ci --prefix scripts/browser --ignore-scripts --no-audit --no-fund
+          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Build and test the API, browser and restart recovery
+        env:
+          CHECK_BROWSER: 'true'
         run: bash ./scripts/verify-reliefmatch.sh
       - name: Save the tested ReliefMatch application
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -39,41 +45,8 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  preconfigure:
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Prepare the verified ReliefMatch host
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true'
-        env:
-          PRECONFIGURE_KEY: ${{ secrets.RELIEFMATCH_PRECONFIGURE_KEY }}
-          PINNED_HOST: ${{ secrets.RELIEFMATCH_KNOWN_HOST }}
-        run: |
-          set -euo pipefail
-          umask 077
-          if [[ -z "$PRECONFIGURE_KEY" ]]; then
-            echo '::error::RELIEFMATCH_PRECONFIGURE_KEY is required. RELIEFMATCH_DEPLOY_KEY is restricted to verified artifact relay.'
-            exit 1
-          fi
-          keys=$(mktemp -d)
-          trap 'rm -r "$keys"' EXIT
-          printf '%s\n' "$PRECONFIGURE_KEY" > "$keys/key"
-          printf '%s\n' "$PINNED_HOST" > "$keys/known_hosts"
-          host=${PINNED_HOST%% *}
-          unset PRECONFIGURE_KEY PINNED_HOST
-          ssh -T -i "$keys/key" -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o ConnectTimeout=25 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$keys/known_hosts" \
-            "reliefmatch-ci@$host" 'bash -s' < deploy/prepare-online.sh
-
   delivery:
-    needs: [verify, preconfigure]
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -90,7 +63,7 @@ jobs:
           unzip -tq release/ROOT.war
           sha256sum release/ROOT.war
       - name: Deploy verified master to the demo server
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true' && needs.preconfigure.result == 'success'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.RELIEFMATCH_DEPLOY_ENABLED == 'true'
         env:
           DEPLOY_KEY: ${{ secrets.RELIEFMATCH_DEPLOY_KEY }}
           PINNED_HOST: ${{ secrets.RELIEFMATCH_KNOWN_HOST }}

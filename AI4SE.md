@@ -355,6 +355,34 @@
 - **证据与提交**：联调界面和接收服务配置提交为 `eb3f4cf2505aef3577747adfc27f8257fd1ec7e625ffda276a12b483b32756ed`，变更快照见 [eb3f4cf.patch](docs/ai4se/commits/eb3f4cf.patch)。随后文档提交 `99eeaae668ee64debb27fba5f4db97058e13fa8b630e7203798ff600f917963c` 更新证据并与前一提交一并成功推送至 `origin/integration/bilingual-reliefmatch-api`。远端新分支已创建，本次未创建 PR。
 - **待办**：由演示主机运维恢复并持续运行 `delivery.py receive` 服务，确认回环端口 `28764` 已监听后再重跑失败任务。另需团队确认两套应用的发布和数据库隔离方案，再验证真实浏览器登录及业务写入。
 
+### 2026-12-18｜双语控制台、业务服务与演示环境联调
+
+- **阶段与目标**　实施、测试与评审、交付。恢复演示访问和主分支发布，确保双语页面在同一地址调用真实业务接口。
+- **用户指导**　先询问项目进度，再要求解决已发现的问题。用户指定应用运行在实验室环境，云服务器负责入口，授权通过一个独立分支发起评审，并暂缓报告及成员资料整理。
+- **工具与产出**　Codex 检查了启动过程、进程锁、数据库目录、反向连接、GitHub Actions 和前端调用。采用同一 WildFly 的两个独立 WAR 和隔离数据库。根 Compose、浏览器业务测试与交付接收端共用这组应用，保留原有库存接口。
+- **验证与决定**　发现运行环境重建后应用、接收器和连接会话均已退出。备份后恢复服务，主分支 [50129879240](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50129879240) 重跑成功。远端 25 项平台单元测试、12 项业务单元测试，以及 6 项发布测试、3 项双语测试通过。两个 WAR 已在演示环境通过就绪检查。团队评审待完成。
+- **证据**　`deploy/business.cli`、`scripts/integration.sh`、`scripts/browser/flow.cjs`、`deploy/demo/test_delivery.py`。浏览器演练、CI 结果及提交快照待补充。
+
+### 2026-12-18｜浏览器业务闭环验证
+
+- **目标与工具**　用户要求解决联调问题。Codex 用 Chromium 按角色操作双语页面，并核对服务器状态和 GitHub Actions。
+- **检查与产出**　登录返回 200 后，概览把已翻译的类别再次作为翻译键，导致工作台停止渲染。[首次 CI](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50231564105) 通过 8 项业务集成测试后也在浏览器步骤超时。修复概览渲染、推荐统计分母、取消状态显示和相同按钮重试的幂等键，并通过就绪接口提供演示业务日期。
+- **验证与决定**　远端重新打包后，两套 WAR 在同一 WildFly 部署成功。公网 Chromium 实测三角色登录、登记需求及物资、语言切换与刷新、权重切换、分配确认、运输、交付、通知已读和退出通过。用户要求暂缓报告，评审与合并由团队负责。实现及快照见下方联调证据索引。
+
+### 2026-12-18｜用户态服务恢复与库存对账
+
+- **阶段与目标**　测试与评审、交付。按用户指定的主机分工，在受限环境中恢复进程并核实数据持久性。
+- **检查与产出**　Codex 在原数据库进程的文件描述符中确认了继承的运行锁。已在启动 PostgreSQL 和 WildFly 时关闭父进程的锁描述符，检查进程身份，为应用、连接和发布接收器建立专用 tmux 监护会话，并配置用户 Bash 启动检查。`scripts/check-coordination.sql` 按有效分配核对批次消耗和需求分配量。
+- **验证与决定**　关闭接收器会话后 7 秒自动恢复。停止项目的全部会话、Java 服务和数据库后，用户 Bash 启动触发恢复，7 秒后公网就绪。3 条需求、3 个批次、2 笔交付和 6 条通知均保留，库存、需求差异各为零。关闭和重启仅限项目服务。平台休眠后仍依赖环境唤醒及启动钩子执行。团队评审待完成。
+- **证据**　`deploy/demo/*.sh`、`scripts/check-coordination.sql`、`scripts/integration.sh`，提交和验证记录见联调证据索引。
+
+### 2026-12-18｜联调证据索引
+
+- **阶段与目标**　测试与评审、交付。用户要求采用独立分支交给团队评审，暂缓课程报告。Codex 汇总运行证据并核对账号和部署说明。
+- **实施与提交**　[双 WAR、CI 与浏览器测试 `e8de491`](docs/ai4se/commits/e8de491.patch)、[登录后渲染与业务日期 `1cbcc69`](docs/ai4se/commits/1cbcc69.patch)、[用户态服务恢复与对账 `3477017`](docs/ai4se/commits/3477017.patch)。快照省略作者信息，移除的界面人名做了脱敏。
+- **验证**　[CI 50232030128](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50232030128) 验证及制品检查通过。手动校验并安装该 PR 制品，在真实 WildFly 上模拟激活后校验失败，两个 WAR 均恢复到原校验值。公网 Swagger、重启和对账结果见[联调验证](docs/ai4se/evidence/integrated-demo.md)。
+- **决定与待办**　[PR #4](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/4) 交由团队评审，合并后核对首次成对自动发布。应用环境休眠时由实验平台唤醒。成员时间、个人资料和课程报告待团队安排。
+
 ### 2026-12-18｜切换 ReliefMatch CI 与协调员组织选择
 
 - **阶段**：实施、测试与评审、交付准备。
@@ -390,3 +418,18 @@
 - **审查与验证**：终端只读探测指南提供的公网健康 URL，得到 HTTP 200 和 `{"queue":"AllocationEvents","status":"UP"}`。历史 SSH 地址 `192.168.15.129` 超时；另一个旧 `known_hosts` 地址存在主机密钥变更并拒绝现有本地 key。没有对指南中的公网 HTTPS 地址尝试 SSH，因为没有该地址的已核实 SSH 主机密钥。GitHub 仓库 secret 名称列表确认无 `RELIEFMATCH_PRECONFIGURE_KEY`。`deploy/prepare-online.sh` 的 Bash 语法、工作流 YAML 解析和 `git diff --check` 通过。Actions run `50316209381` 的完整 `verify` 成功，随后预配置按缺少管理员 key 的原因失败，delivery 未运行。线上 schema、WildFly 资源及 WAR 均未切换。
 - **证据与提交**：工作流与幂等脚本提交 `7f750c2` 已推送。修正提交为 `988bea0ee927fcbb54c63dd0db4eea091421fca1e8ca80e910c60c5c34d3cf51`，变更快照见 [988bea0.patch](docs/ai4se/commits/988bea0.patch)。后续诊断记录提交为 `c84e9b7a88ef71f73374412ac541fba961d94486a0ee96a427e624c31e12dff2`，变更快照见 [c84e9b7.patch](docs/ai4se/commits/c84e9b7.patch)。没有保存任何密钥、密码或演示账号内容。
 - **待办**：需要由有主机管理权限的一方为仓库配置独立 `RELIEFMATCH_PRECONFIGURE_KEY`，或提供可用且获授权的主机维护通道。之后重跑完整 `master` 流程，核验预配置、WAR 健康切换及公开健康接口的队列/版本状态。
+
+### 主分支单 WAR 自动发布与应用机检查
+
+- **阶段与目标**　实施、测试与评审、交付。用户询问预配置密钥的用途，并要求“请开始调整”。目标是保留环境检查，让已有受限密钥继续负责交付。
+- **决策与产出**　Codex 核对 `master` 的单 WAR 构建、网关转发、应用机的本地连接池、消息队列与进程监护。按成员确认的主机分工，将检查放在应用机接收器内，沿用独立业务库。保留团队的双语控制台和动态受助点选择，增加根路径浏览器测试和重启对账。仓库合并由团队评审决定。
+- **审查与验证**　主分支运行 `50317102039` 的验证通过，发布在预配置步骤中断。远端实测两个数据源连接正常、队列已绑定且未暂停，原业务数据对账通过。Java 21 的 12 项单元测试、7 项发布测试和 3 项双语测试通过。完整 CI、线上切换和合并后首次推送的结果待验证。
+- **证据**　`.github/workflows/verify.yml`、`deploy/demo/`、`scripts/verify-reliefmatch.sh`、`scripts/browser/flow.cjs`。提交与快照见后续验证记录。
+
+### 单 WAR 发布验证与交付证据
+
+- **阶段与工具**　实施、测试与评审、交付。用户要求调整自动发布，并询问开发调试所需的权限。Codex 使用 GitHub Actions、隔离的 WildFly 和 PostgreSQL 实例以及演示站验证发布链路。团队可直接在本地启动 Compose 和运行测试。
+- **实现与提交**　[394d5dc](docs/ai4se/commits/394d5dc.patch) 对齐 `ee5bf30`，快照保存合并相对该主分支的流水线、接收器、应用和测试变更。运行和回退约定见[主机运维](deploy/demo/README.md)。
+- **CI 证据**　[50323846924](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50323846924) 完成 12 项单元测试、8 项集成测试、7 项发布测试、3 项双语测试、Chromium 业务流程、重建对账和单 WAR 下载校验。PR 事件的 SSH 部署步骤按条件跳过。
+- **演示站验证**　隔离环境注入激活后失败，确认回退到原始 WAR 并成功重试。维护端核对 PR 事件、提交与制品摘要，完成数据库和消息日志备份后安装 `ROOT.war`，SHA-256 为 `ec4921e6932d14c38557c113b2201c243212ed9d00c120818b36ea042ed8d539`。公网四账号登录、权限、退出、双受助点列表和 Swagger 就绪调用均通过。3 条需求、3 个批次、2 笔交付、12 条通知保留，对账差异为零。网关兼容 `/reliefmatch/api`，新工作台使用 `/api`。
+- **发布权限与团队决定**　真实网关中继拒绝 PR 事件，当前制品保持一致。应用机单独核验 `master` 运行 `50317102039` 的原始 WAR 来源和摘要通过，未执行该历史制品的切换。沿用用户授权的独立分支和 [PR #4](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/pull/4)，团队评审、合并及合并后首次真实 SSH 自动发布待完成。

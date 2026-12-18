@@ -22,6 +22,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
+DEMO_PASSWORD=$(openssl rand -hex 18)
+export DEMO_PASSWORD
 mvn -B clean package
 docker compose up -d --build --wait --wait-timeout 180
 app_port=$(docker compose port app 8080 | sed 's/.*://')
@@ -61,3 +63,21 @@ docker compose up -d --build --force-recreate --wait --wait-timeout 180 app
 app_port=$(docker compose port app 8080 | sed 's/.*://')
 curl -fsS "http://127.0.0.1:${app_port}/api/health/ready" |
     "$python_command" -c "import json,sys; assert json.load(sys.stdin)['status'] == 'UP'"
+
+origin="http://127.0.0.1:${app_port}"
+curl -fsS "$origin/openapi.yaml" | cmp - openapi.yaml
+if [[ ${CHECK_BROWSER:-} == true ]]; then
+    node ../scripts/browser/flow.cjs "$origin/"
+fi
+
+docker compose up -d --force-recreate --wait --wait-timeout 180 app
+sql() {
+    docker compose exec -T postgres psql -XqAt -v ON_ERROR_STOP=1 -U reliefmatch -d reliefmatch "$@"
+}
+sql -c "SELECT count(*) FROM allocation WHERE status='DELIVERED'" | grep -Ex '[1-9][0-9]*'
+differences=$(sql < ../scripts/check-coordination.sql)
+if [[ -n "$differences" ]]; then
+    printf 'Inventory or demand imbalance (type, ID, stored, expected)\n%s\n' "$differences" >&2
+    exit 1
+fi
+echo 'PASS deliveries and all batch and demand counters after restart'

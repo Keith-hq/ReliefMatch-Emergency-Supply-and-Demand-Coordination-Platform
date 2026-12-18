@@ -7,6 +7,7 @@ import re
 import shutil
 import socket
 import socketserver
+import subprocess
 import sys
 import tempfile
 import time
@@ -18,7 +19,6 @@ ENDPOINT = ('127.0.0.1', 28764)
 MAX_SIZE = 16 * 1024 * 1024
 ARTIFACT_NAME = 'ROOT.war'
 RELIEFMATCH_HEALTH = '/api/health/ready'
-LEGACY_HEALTH = '/api/health'
 DEPLOYMENTS = Path('wildfly/standalone/deployments')
 CURRENT = Path('current.war')
 RELEASES = Path('releases')
@@ -52,21 +52,45 @@ def verify(run_id, war):
     return digest
 
 
-def endpoint_healthy(path):
-    client = build_opener(ProxyHandler({}))
-    try:
-        with client.open('http://127.0.0.1:28763' + path, timeout=3) as response:
-            return json.load(response)['status'] == 'UP'
-    except (OSError, ValueError, KeyError):
-        return False
+def check_host():
+    """Check the local WildFly resources without changing server configuration."""
+    cli = Path(os.environ['JBOSS_HOME']) / 'bin/jboss-cli.sh'
+    port = int(os.environ['PGPORT'])
+    expected = {}
+    for pool, binding, jta in [('CoordinationDS', 'ReliefMatchDS', False),
+                               ('CoordinationJpaDS', 'ReliefMatchJpaDS', True)]:
+        address = '/subsystem=datasources/data-source=' + pool
+        expected[address + ':read-attribute(name=jndi-name)'] = 'java:jboss/datasources/' + binding
+        expected[address + ':read-attribute(name=jta)'] = jta
+        expected[address + ':read-attribute(name=connection-url,resolve-expressions=true)'] = f'jdbc:postgresql://127.0.0.1:{port}/coordination'
+        expected[address + ':test-connection-in-pool'] = [True]
+    queue = '/subsystem=messaging-activemq/server=default/jms-queue=ReliefMatchEvents'
+    expected[queue + ':read-attribute(name=entries)'] = ['java:/jms/queue/ReliefMatchEvents']
+    expected[queue + ':read-attribute(name=durable)'] = True
+    expected[queue + ':read-attribute(name=paused)'] = False
+    commands = ','.join(['batch', *expected, 'run-batch --verbose'])
+    result = subprocess.run([cli, '--connect', '--controller=127.0.0.1:30673', '--output-json',
+                             '--commands=' + commands], check=True, capture_output=True, timeout=25)
+    batch = json.loads(result.stdout)
+    if batch['outcome'] != 'success':
+        raise RuntimeError('WildFly resource check failed')
+    for i, (operation, value) in enumerate(expected.items(), 1):
+        step = batch['result'][f'step-{i}']
+        if step['outcome'] != 'success' or step['result'] != value:
+            raise RuntimeError('Unexpected WildFly resource at ' + operation)
 
 
 def healthy():
-    # Accept the currently running first-stage app as a rollback baseline.
-    return endpoint_healthy(RELIEFMATCH_HEALTH) or endpoint_healthy(LEGACY_HEALTH)
+    client = build_opener(ProxyHandler({}))
+    try:
+        with client.open('http://127.0.0.1:28763' + RELIEFMATCH_HEALTH, timeout=3) as response:
+            body = json.load(response)
+            return body['status'] == 'UP' and body['check'] == 'ready'
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
-def activate(release, require_reliefmatch=False):
+def activate(release):
     marker = DEPLOYMENTS / 'ROOT.war.deployed'
     old_time = marker.stat().st_mtime_ns if marker.exists() else None
     with tempfile.TemporaryDirectory(dir=DEPLOYMENTS) as temp:
@@ -78,8 +102,7 @@ def activate(release, require_reliefmatch=False):
     while time.monotonic() < deadline:
         time.sleep(2)
         try:
-            deployed_health = endpoint_healthy(RELIEFMATCH_HEALTH) if require_reliefmatch else healthy()
-            if marker.stat().st_mtime_ns != old_time and deployed_health:
+            if marker.stat().st_mtime_ns != old_time and healthy():
                 return
         except FileNotFoundError:
             pass
@@ -87,11 +110,17 @@ def activate(release, require_reliefmatch=False):
 
 
 def install(digest, war):
+    if hashlib.sha256(war).hexdigest() != digest:
+        raise ValueError('release checksum mismatch')
+    check_host()
     previous = CURRENT.resolve(strict=True)
-    if previous.parent != RELEASES.resolve() or not healthy():
+    if (previous.parent != RELEASES.resolve() or previous.suffix != '.war'
+            or previous.stem != hashlib.sha256(previous.read_bytes()).hexdigest()
+            or (DEPLOYMENTS / ARTIFACT_NAME).read_bytes() != previous.read_bytes()
+            or (DEPLOYMENTS / 'reliefmatch.war').exists() or not healthy()):
         raise RuntimeError('no healthy baseline')
     release = RELEASES / (digest + '.war')
-    if release.resolve() == previous and hashlib.sha256(previous.read_bytes()).hexdigest() == digest:
+    if release.resolve() == previous:
         return
     # Keep the last known good pointer until both WildFly and the database respond.
     with tempfile.TemporaryDirectory(dir=RELEASES) as temp:
@@ -101,7 +130,7 @@ def install(digest, war):
         pointer = Path(temp) / 'next'
         pointer.symlink_to(release)
         try:
-            activate(release, require_reliefmatch=True)
+            activate(release)
             pointer.replace(CURRENT)
         except Exception:
             activate(previous)
@@ -121,7 +150,8 @@ class Receiver(socketserver.StreamRequestHandler):
             digest = verify(run_id, war)
             install(digest, war)
         except Exception as error:
-            print('Delivery rejected', type(error).__name__, flush=True)
+            detail = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+            print('Delivery rejected', detail, flush=True)
             self.wfile.write(b'REJECTED\n')
             return
         print('Deployed', run_id, digest, flush=True)
@@ -147,10 +177,15 @@ if __name__ == '__main__':
     os.umask(0o077)
     if sys.argv[1:] == ['relay']:
         relay()
+    elif sys.argv[1:] == ['check']:
+        check_host()
+        if not healthy():
+            raise SystemExit('ReliefMatch is not ready')
+        print('Ready: both data sources, JMS queue and application schema')
     elif sys.argv[1:] == ['receive']:
         # A single worker serialises releases, including the final master check.
         socketserver.TCPServer.allow_reuse_address = True
         with socketserver.TCPServer(ENDPOINT, Receiver) as server:
             server.serve_forever()
     else:
-        raise SystemExit('Choose relay or receive')
+        raise SystemExit('Choose relay, check or receive')

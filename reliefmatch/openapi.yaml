@@ -8,10 +8,10 @@ info:
     complete permitted result set, except notifications which return at most 200
     records. Pagination and filtering are reserved for a future compatible version.
 servers:
-  - url: http://localhost:8080/reliefmatch
-    description: Local Docker Compose server
   - url: /
     description: Classroom demo root context
+  - url: /reliefmatch
+    description: Same-origin Docker Compose application
 tags:
   - name: Health
   - name: Authentication
@@ -630,5 +630,6 @@ components:
         status: { type: string, enum: [UP] }
         check: { type: string, enum: [live, ready] }
         database: { type: string, nullable: true }
+        businessDate: { type: string, format: date, nullable: true, description: Effective stock date on readiness checks }
 security:
   - bearerAuth: []
