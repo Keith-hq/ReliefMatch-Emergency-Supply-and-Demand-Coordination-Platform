@@ -366,3 +366,15 @@
 - **审查与验证**：`reliefmatch/scripts/verify.ps1 -DockerBuildKit 0` 通过 12 项单元测试和 8 项集成测试，零失败、零错误、零跳过，并通过同一 `ROOT.war` 根上下文 readiness 检查。集成测试包括两个 shelter 列表、权限、选择 `shelter-02` 创建需求及目标站点可见性。Linux Python 3.13 容器中 5 项部署测试通过。两个前端脚本语法检查、3 项双语词条测试、Bash 语法检查和 `git diff --check` 通过。三处 WAR 文件 SHA-256 均为 `FD7D9840A6AD35F87F433847F48C174320A6B3EE5E8FD4F6983E3A5C78B5DADF`。终端 smoke 检查本地页面 HTTP 200、北区账号入口存在、readiness 为 UP。推送后的 GitHub Actions 运行 `50283931098` 在 ReliefMatch Compose 步骤失败，公开接口未提供该步骤日志。Git Bash 复现先通过全部测试，随后暴露 Windows 缺少 `python3`，脚本已加入 `python3`/`python` 回退并在 CI 使用固定隔离端口。修复后的本地 Bash 脚本通过 8 项集成测试且无跳过，并通过根上下文 readiness。未进行浏览器视觉检查，也未在远端主机执行 schema 或 WildFly 前置配置。
 - **证据与提交**：实现提交为 `b644a8b`，合并最新远端 `master` 的提交为 `857f667`，证据提交为 `612032b`、`26b323f` 和 `e30458c`。修复后的 GitHub Actions 运行 [50305545077](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50305545077) 的 verify、制品检查和 delivery 作业成功，部署步骤因 `RELIEFMATCH_HOST_PREPARED` 未启用而跳过。详细证据见 [2026-12-18-ci-reliefmatch-org-selector.md](docs/ai4se/evidence/2026-12-18-ci-reliefmatch-org-selector.md)，实现快照见 [b644a8b.patch](docs/ai4se/commits/b644a8b.patch)。
 - **待办**：由主机运维执行 `deploy/prepare-reliefmatch.sql` 和 `deploy/reliefmatch-online.cli`，确认 `/api/health/ready` 后设置 `RELIEFMATCH_HOST_PREPARED=true`。之后再让 GitHub Actions 执行一次受保护的演示部署，并核对公开演示入口。浏览器渲染、窄屏和键盘可用性仍待人工验收。
+
+### 2026-12-18｜将线上预配置纳入受保护发布流程
+
+- **阶段**：实施、测试与评审、交付。
+- **目标**：黄奇要求不跳过部署步骤，执行 `reliefmatch_v2` schema、WildFly 数据源和 `ReliefMatchEvents` 队列预配置，并完成线上版本切换。
+- **工具或模型**：Codex GPT-6、PowerShell、Git、GitHub Actions、OpenSSH；具体线上主机凭据不写入记录。
+- **关键交互**：检查发现仓库变量 `RELIEFMATCH_DEPLOY_ENABLED=true`，`RELIEFMATCH_HOST_PREPARED` 尚未设置，因此原 delivery 步骤会跳过。历史本地 SSH 地址 `192.168.15.129` 当前连接超时，已知公网地址的旧主机密钥不匹配且本地密钥未获授权，不能据此假定线上主机可直接操作。决定把预配置放入验证通过后的 GitHub Actions `preconfigure` 作业，由现有固定部署密钥和 pinned host 执行。
+- **AI 贡献与产出**：新增 [deploy/prepare-online.sh](deploy/prepare-online.sh)，幂等创建 `reliefmatch_v2` schema，检查或添加 `ReliefMatchV2DS`、`ReliefMatchJpaDS` 和 `ReliefMatchEvents`，必要时 reload WildFly，并等待 root/context readiness。更新 [.github/workflows/verify.yml](.github/workflows/verify.yml)，让 `preconfigure` 在 `verify` 成功后运行，delivery 依赖其成功结果，移除未设置 `RELIEFMATCH_HOST_PREPARED` 导致的静默跳过。更新 [README.md](README.md) 说明新的发布门槛。
+- **团队决定及原因**：保留 `RELIEFMATCH_DEPLOY_ENABLED` 作为人工发布开关。预配置失败时继续阻断版本切换，避免把未验证的 schema 或 WildFly 配置带入线上。脚本不打印数据库密码、部署密钥或其他凭据。
+- **审查与验证**：PowerShell 中用 Git Bash `bash -n deploy/prepare-online.sh` 通过，`git diff --check` 通过，Python YAML 解析通过。线上 schema、数据源、队列及新 WAR 尚未由 Actions 执行，待本次推送后的工作流结果确认。
+- **证据与提交**：待提交并推送；运行链接、主机预配置输出、部署摘要和线上 readiness 待补充。当前工作区没有可公开记录的线上凭据。
+- **待办**：推送后检查 `verify`、`preconfigure` 和 `delivery` 作业。若预配置报告远端账户无 shell、数据库权限或 WildFly CLI 权限，需由主机运维提供相应权限后重跑。
