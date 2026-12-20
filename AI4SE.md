@@ -461,5 +461,5 @@
 - **AI 贡献与产出**：供应登记 API 改为以 `BigDecimal` 接收数量并用 `intValueExact()` 检查整数与范围，使用 `BusinessClock.today()` 拒绝早于业务供应日的到期日期。现有页面已有对应客户端检查。端到端测试增加小数数量和过期日期两个 400 响应场景。
 - **团队决定及原因**：供应日期采用应用既有业务日定义，时区为 Asia/Shanghai，演示环境可由 `BUSINESS_DATE` 固定。
 - **审查与验证**：Java 21 下 Maven `clean verify` 构建成功，12 项单元测试全通过，OpenAPI 契约测试通过。端到端回归用例已加入，但本机 Docker API 未运行，无法执行 Docker Compose 集成测试。`git diff --check` 通过。
-- **证据与提交**：待提交。变更涉及 `reliefmatch/src/main/java/org/reliefmatch/api/SupplyResource.java` 和 `reliefmatch/src/test/java/org/reliefmatch/api/ApplicationEndToEndIT.java`。
-- **待办**：提交实现与测试后推送 `master`，再检查 GitHub Actions 的集成测试和线上部署结果。
+- **证据与提交**：实现和回归用例提交为 `6b0ceb5`，变更快照见 [6b0ceb5.patch](docs/ai4se/commits/6b0ceb5.patch)。
+- **待办**：推送 `master` 后检查 GitHub Actions 的集成测试和线上部署结果。
