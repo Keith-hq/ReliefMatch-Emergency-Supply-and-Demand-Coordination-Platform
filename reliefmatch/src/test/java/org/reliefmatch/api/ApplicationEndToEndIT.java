@@ -30,6 +30,13 @@ class ApplicationEndToEndIT {
         assertEquals(401,send("GET","/demands",null,null).statusCode());
         String suffix=UUID.randomUUID().toString(); String category="IT_WATER_"+suffix.replace("-","").substring(0,10);
 
+        String invalidQuantity="{\"category\":\"WATER\",\"unit\":\"BOX\",\"quantity\":2.5,\"expiryDate\":\"2027-01-01\",\"region\":\"R1\"}";
+        HttpResponse<String> fractionalQuantity=send("POST","/supplies",supplier,invalidQuantity);
+        assertEquals(400,fractionalQuantity.statusCode(),fractionalQuantity.body());
+        String expiredSupply="{\"category\":\"WATER\",\"unit\":\"BOX\",\"quantity\":2,\"expiryDate\":\"2000-01-01\",\"region\":\"R1\"}";
+        HttpResponse<String> expiryBeforeSupply=send("POST","/supplies",supplier,expiredSupply);
+        assertEquals(400,expiryBeforeSupply.statusCode(),expiryBeforeSupply.body());
+
         HttpResponse<String> shelters=send("GET","/organizations/shelters",coordinator,null);
         assertEquals(200,shelters.statusCode(),shelters.body());
         assertTrue(shelters.body().contains("shelter-01")); assertTrue(shelters.body().contains("shelter-02"));

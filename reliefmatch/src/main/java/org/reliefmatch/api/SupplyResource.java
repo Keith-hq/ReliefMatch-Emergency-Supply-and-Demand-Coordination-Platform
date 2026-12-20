@@ -9,7 +9,9 @@ import org.reliefmatch.domain.Role;
 import org.reliefmatch.persistence.Database;
 import org.reliefmatch.security.CurrentUser;
 import org.reliefmatch.security.UserIdentity;
+import org.reliefmatch.service.BusinessClock;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +22,7 @@ import java.util.UUID;
 public class SupplyResource {
     @Inject Database database;
     @Inject CurrentUser currentUser;
+    @Inject BusinessClock businessClock;
 
     @GET public List<SupplyView> list(){
         UserIdentity user=currentUser.identity();
@@ -35,15 +38,21 @@ public class SupplyResource {
 
     @POST public Response create(SupplyInput input){
         UserIdentity user=currentUser.require(Role.SUPPLIER);
-        if(input==null||blank(input.category())||blank(input.unit())||blank(input.region())||input.quantity()<=0||input.expiryDate()==null)throw ApiException.badRequest("INVALID_SUPPLY","类别、单位、区域、到期日和正整数数量均为必填项");
+        if(input==null||blank(input.category())||blank(input.unit())||blank(input.region())||input.quantity()==null||input.expiryDate()==null)throw ApiException.badRequest("INVALID_SUPPLY","类别、单位、区域、到期日和正整数数量均为必填项");
+        int quantity;
+        try { quantity=input.quantity().intValueExact(); }
+        catch (ArithmeticException exception) { throw ApiException.badRequest("INVALID_SUPPLY","库存数量必须是正整数"); }
+        if(quantity<=0)throw ApiException.badRequest("INVALID_SUPPLY","库存数量必须是正整数");
+        LocalDate supplyDate=businessClock.today();
+        if(input.expiryDate().isBefore(supplyDate))throw ApiException.badRequest("INVALID_SUPPLY","到期日期不能早于供应日期");
         String id=UUID.randomUUID().toString();
         SupplyView created=database.transaction(c->{try(var q=c.prepareStatement("SELECT type FROM organization WHERE id=?")){q.setString(1,user.organizationId());try(var rs=q.executeQuery()){if(!rs.next()||!rs.getString(1).equals("SUPPLIER"))throw ApiException.forbidden();}}
-            try(var q=c.prepareStatement("INSERT INTO supply_batch(id,organization_id,category,unit,initial_quantity,remaining_quantity,expiry_date,region) VALUES(?,?,?,?,?,?,?,?)")){q.setString(1,id);q.setString(2,user.organizationId());q.setString(3,input.category());q.setString(4,input.unit());q.setInt(5,input.quantity());q.setInt(6,input.quantity());q.setObject(7,input.expiryDate());q.setString(8,input.region());q.executeUpdate();}
-            return new SupplyView(id,user.organizationId(),input.category(),input.unit(),input.quantity(),input.quantity(),input.expiryDate(),input.region());});
+            try(var q=c.prepareStatement("INSERT INTO supply_batch(id,organization_id,category,unit,initial_quantity,remaining_quantity,expiry_date,region) VALUES(?,?,?,?,?,?,?,?)")){q.setString(1,id);q.setString(2,user.organizationId());q.setString(3,input.category());q.setString(4,input.unit());q.setInt(5,quantity);q.setInt(6,quantity);q.setObject(7,input.expiryDate());q.setString(8,input.region());q.executeUpdate();}
+            return new SupplyView(id,user.organizationId(),input.category(),input.unit(),quantity,quantity,input.expiryDate(),input.region());});
         return Response.status(Response.Status.CREATED).entity(created).build();
     }
     private static SupplyView view(java.sql.ResultSet rs)throws Exception{return new SupplyView(rs.getString("id"),rs.getString("organization_id"),rs.getString("category"),rs.getString("unit"),rs.getInt("initial_quantity"),rs.getInt("remaining_quantity"),rs.getObject("expiry_date",LocalDate.class),rs.getString("region"));}
     private static boolean blank(String x){return x==null||x.isBlank();}
-    public record SupplyInput(String category,String unit,int quantity,LocalDate expiryDate,String region){}
+    public record SupplyInput(String category,String unit,BigDecimal quantity,LocalDate expiryDate,String region){}
     public record SupplyView(String id,String organizationId,String category,String unit,int initialQuantity,int remainingQuantity,LocalDate expiryDate,String region){}
 }
