@@ -463,3 +463,11 @@
 - **审查与验证**：Java 21 下 Maven `clean verify` 构建成功，12 项单元测试全通过，OpenAPI 契约测试通过。端到端回归用例已加入，但本机 Docker API 未运行，无法执行 Docker Compose 集成测试。`git diff --check` 通过。
 - **证据与提交**：实现和回归用例提交为 `6b0ceb5`，变更快照见 [6b0ceb5.patch](docs/ai4se/commits/6b0ceb5.patch)。
 - **待办**：推送 `master` 后检查 GitHub Actions 的集成测试和线上部署结果。
+
+### 分配幂等冲突与供应登记边界验证
+
+- **阶段与目标**　测试与评审。成员反馈供货数量 `1.5`、早于供应日的到期日曾被接受，以及同键把分配数量从 1 改成 2 时收到库存不足。用户提供了响应截图，原始请求体尚未提供。
+- **工具与核查**　Codex 对照 `AllocationService`、`SupplyResource`、迁移及事务逻辑和 [主分支运行 50661255277](https://github.com/Keith-hq/ReliefMatch-Emergency-Supply-and-Demand-Coordination-Platform/actions/runs/50661255277)。演示服务器的 WAR 摘要与 `31f7105` 的制品一致，包含供应校验提交 [6b0ceb5](docs/ai4se/commits/6b0ceb5.patch)。
+- **线上验证**　业务日为 `2026-12-14`。小数数量和 `2026-12-13` 到期的登记请求均返回 400 `INVALID_SUPPLY`。只读核对两笔已耗尽批次的分配及其幂等记录，用原始业务键重试数量 1 均返回 200 和原分配 ID。仅修改数量为 2 均得到 409 `IDEMPOTENCY_KEY_REUSED`。复测前后分配、库存、需求和通知一致，对账通过。
+- **隔离验证**　在独立 WildFly、PostgreSQL 环境运行相同线上 WAR。库存 1、需求 5 时首次分配 1 返回 201，同键重试返回 200，同键改为 2 报幂等冲突。使用新键或在键尾附加空格再申请 2 均返回 409 `INSUFFICIENT_STOCK`。截图中原始 409 的触发条件仍需对照实际发出的请求体。到期日等于业务日的批次登记成功。
+- **产出与决定**　保留现有业务判断次序。`ApplicationEndToEndIT` 校验具体错误码和目标批次、需求计数，`reliefmatch/openapi.yaml` 说明业务日、重试与冲突语义。Java 21 下 12 项单元测试、3 项应用端到端测试全部通过，零跳过。团队评审待完成。实现提交 [4891fce](docs/ai4se/commits/4891fce.patch)。
