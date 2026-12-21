@@ -30,13 +30,6 @@ class ApplicationEndToEndIT {
         assertEquals(401,send("GET","/demands",null,null).statusCode());
         String suffix=UUID.randomUUID().toString(); String category="IT_WATER_"+suffix.replace("-","").substring(0,10);
 
-        String invalidQuantity="{\"category\":\"WATER\",\"unit\":\"BOX\",\"quantity\":2.5,\"expiryDate\":\"2027-01-01\",\"region\":\"R1\"}";
-        HttpResponse<String> fractionalQuantity=send("POST","/supplies",supplier,invalidQuantity);
-        assertEquals(400,fractionalQuantity.statusCode(),fractionalQuantity.body());
-        String expiredSupply="{\"category\":\"WATER\",\"unit\":\"BOX\",\"quantity\":2,\"expiryDate\":\"2000-01-01\",\"region\":\"R1\"}";
-        HttpResponse<String> expiryBeforeSupply=send("POST","/supplies",supplier,expiredSupply);
-        assertEquals(400,expiryBeforeSupply.statusCode(),expiryBeforeSupply.body());
-
         HttpResponse<String> shelters=send("GET","/organizations/shelters",coordinator,null);
         assertEquals(200,shelters.statusCode(),shelters.body());
         assertTrue(shelters.body().contains("shelter-01")); assertTrue(shelters.body().contains("shelter-02"));
@@ -65,7 +58,8 @@ class ApplicationEndToEndIT {
         assertEquals(201,created.statusCode(),created.body()); String allocationId=json(created.body()).getString("id");
         HttpResponse<String> replay=send("POST","/allocations",coordinator,allocate);
         assertEquals(200,replay.statusCode(),replay.body()); assertEquals(allocationId,json(replay.body()).getString("id"));
-        assertEquals(409,send("POST","/allocations",coordinator,allocationBody(idem,demandId,batchId,3)).statusCode());
+        assertError(send("POST","/allocations",coordinator,allocationBody(idem,demandId,batchId,3)),
+                409, "IDEMPOTENCY_KEY_REUSED");
 
         assertTrue(send("GET","/demands",supplier,null).body().contains(demandId));
         assertTrue(send("GET","/supplies",shelter,null).body().contains(batchId));
@@ -89,6 +83,71 @@ class ApplicationEndToEndIT {
         assertEquals(204,send("POST","/auth/logout",coordinator,null).statusCode());
         assertEquals(401,send("GET","/auth/me",coordinator,null).statusCode());
         assertEquals(204,send("POST","/auth/logout",northShelter,null).statusCode());
+    }
+
+    @Test void supplyValidationUsesTheBusinessDateAndExactQuantities() throws Exception {
+        String supplier = login("supplier-demo");
+        try {
+            LocalDate today = businessDate();
+            String template = """
+                    {"category":"WATER","unit":"BOX","quantity":%s,"expiryDate":"%s","region":"R1"}
+                    """;
+            assertError(send("POST", "/supplies", supplier, template.formatted("1.5", today.plusDays(1))),
+                    400, "INVALID_SUPPLY");
+            assertError(send("POST", "/supplies", supplier, template.formatted("1", today.minusDays(1))),
+                    400, "INVALID_SUPPLY");
+            HttpResponse<String> valid = send("POST", "/supplies", supplier, template.formatted("1", today));
+            assertEquals(201, valid.statusCode(), valid.body());
+        } finally {
+            send("POST", "/auth/logout", supplier, null);
+        }
+    }
+
+    @Test void reusedKeyTakesPrecedenceOverInsufficientStock() throws Exception {
+        String coordinator = login("coord-demo");
+        String supplier = login("supplier-demo");
+        try {
+            String category = "IDEM_" + UUID.randomUUID();
+            String demand = postJson("/demands", coordinator, "organizationId", "shelter-01",
+                    "category", category, "unit", "BOX", "quantity", 5, "urgency", 2, "region", "R1").getString("id");
+            String batch = postJson("/supplies", supplier, "category", category, "unit", "BOX", "quantity", 1,
+                    "expiryDate", businessDate().toString(), "region", "R1").getString("id");
+            String key = UUID.randomUUID().toString();
+            String original = allocationBody(key, demand, batch, 1);
+            var created = send("POST", "/allocations", coordinator, original);
+            assertEquals(201, created.statusCode(), created.body());
+            var replay = send("POST", "/allocations", coordinator, original);
+            assertEquals(200, replay.statusCode(), replay.body());
+            assertEquals(json(created.body()).getString("id"), json(replay.body()).getString("id"));
+
+            // The demand can still accept two units, but the first allocation depleted the batch.
+            assertError(send("POST", "/allocations", coordinator, allocationBody(key, demand, batch, 2)),
+                    409, "IDEMPOTENCY_KEY_REUSED");
+            assertError(send("POST", "/allocations", coordinator, allocationBody(UUID.randomUUID().toString(), demand, batch, 2)),
+                    409, "INSUFFICIENT_STOCK");
+            assertCounter("/supplies/" + batch, coordinator, "remainingQuantity", 0);
+            assertCounter("/demands/" + demand, coordinator, "allocated", 1);
+        } finally {
+            send("POST", "/auth/logout", supplier, null);
+            send("POST", "/auth/logout", coordinator, null);
+        }
+    }
+
+    private LocalDate businessDate() throws Exception {
+        var ready = send("GET", "/health/ready", null, null);
+        assertEquals(200, ready.statusCode(), ready.body());
+        return LocalDate.parse(optionalStringField(ready.body(), "businessDate"));
+    }
+
+    private static void assertError(HttpResponse<String> response, int status, String code) {
+        assertEquals(status, response.statusCode(), response.body());
+        assertEquals(code, optionalStringField(response.body(), "code"), response.body());
+    }
+
+    private void assertCounter(String path, String token, String field, int value) throws Exception {
+        var result = send("GET", path, token, null);
+        assertEquals(200, result.statusCode(), result.body());
+        assertTrue(result.body().matches("(?s).*\"" + field + "\"\\s*:\\s*" + value + "\\s*[,}].*"), result.body());
     }
 
     private void assertConcurrentLimit(String coordinator,String category,String suffix)throws Exception{
