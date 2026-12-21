@@ -189,6 +189,10 @@ paths:
     post:
       tags: [Supplies]
       summary: Register a supply batch as a supplier
+      description: >-
+        Enter a positive whole quantity and an expiry date on or after the
+        businessDate returned by GET /api/health/ready. Fractional quantities
+        and earlier expiry dates return HTTP 400 with code INVALID_SUPPLY.
       requestBody:
         required: true
         content:
@@ -287,6 +291,13 @@ paths:
     post:
       tags: [Allocations]
       summary: Confirm an allocation with an idempotency key
+      description: >-
+        Retry a successful request with the same JSON idempotencyKey, demandId,
+        supplyBatchId and quantity to receive the original result. Reusing the
+        exact key with a different valid quantity returns HTTP 409 with code
+        IDEMPOTENCY_KEY_REUSED, even when the batch is empty. A new key starts
+        a separate request and may return HTTP 409 with code INSUFFICIENT_STOCK.
+        The X-Request-Id header identifies an HTTP request independently.
       requestBody:
         required: true
         content:
